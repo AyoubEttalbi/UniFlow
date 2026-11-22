@@ -1,0 +1,178 @@
+# UniFlow
+
+**Intelligent Academic Command Center** — a full-Java platform that tells students what to work on today, tells teachers which groups are in trouble before the deadline, and helps students prepare for exams from their own course PDFs.
+
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
+![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
+
+> **Status:** milestone M0 complete — runnable scaffold, Docker environment, database design, architecture and delivery plan. Feature implementation starts at M1 (identity and academic structure).
+
+---
+
+## What UniFlow does
+
+Academic work is fragmented across modules, WhatsApp groups, Moodle and classroom announcements. UniFlow is built around the academic structure and automated decisions, not around a to-do list.
+
+- **Student workspace** — every module, course, TD, TP, project and exam in one dashboard, with deadlines, workload totals, a smart weekly plan and calendar export.
+- **Group intelligence** — project groups with weighted progress, verified contribution (not task-count inflation), health indicators and pace-based risk prediction. This is the differentiator.
+- **Teacher workspace** — class overview, group heatmap, at-risk list, inactive-student detection, submission review with versions and feedback history.
+- **Exam Coach** — upload course PDFs, generate quizzes grounded in the material, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
+- **Notifications** — urgency-aware, preference-driven, delivered live over WebSocket.
+
+The complete specification is in the root `UniFlow – Intelligent Academic Command Center.md` file.
+
+---
+
+## Architecture at a glance
+
+```
+JavaFX desktop (outside Docker)
+        │  REST /api/v1  +  WebSocket /ws/notifications
+        ▼
+Spring Boot 3.5 modular monolith (Java 21)
+        │
+        ├── PostgreSQL 16          (Flyway migrations)
+        ├── local file storage     (StorageService)
+        └── optional LLM API       (AiProvider)
+```
+
+- **Modular monolith:** one deployable backend, one package per domain (`identity`, `academic`, `activity`, `group`, `evaluation`, `exam`, `resource`, `notification`, `analytics`).
+- **Desktop client:** JavaFX 21, kept outside Docker and talking to the API over HTTP.
+- **Shared contracts:** the `shared` Maven module holds the DTOs used by both sides.
+- **Swappable AI:** pure-Java TF-IDF provider plus an optional LLM provider, behind `AiProvider`.
+- **Swappable storage:** local filesystem behind `StorageService`.
+
+See [docs/architecture.md](docs/architecture.md) for the full design, security model, algorithms and ADRs.
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Language | Java 21 |
+| Backend | Spring Boot 3.5, Spring Web, Spring Security, Spring Data JPA |
+| Database | PostgreSQL 16, Flyway |
+| Desktop | JavaFX 21, Jackson |
+| Real-time | WebSocket |
+| Documents | Apache PDFBox |
+| AI | `AiProvider` with TF-IDF (pure Java) and LLM implementations |
+| Build | Maven (multi-module) |
+| Deployment | Docker, Docker Compose |
+| Testing | JUnit 5, Mockito, Testcontainers |
+
+---
+
+## Repository layout
+
+```
+.
+├── pom.xml                  Maven parent
+├── shared/                  DTO contracts shared by backend and desktop
+├── backend/                 Spring Boot application
+├── desktop/                 JavaFX client
+├── docs/
+│   ├── architecture.md
+│   ├── database-schema.md
+│   └── plan.md
+├── Dockerfile               optimized multi-stage image
+├── docker/
+│   └── Dockerfile.distroless
+├── compose.yaml             PostgreSQL + backend
+├── .env.example
+└── UniFlow – Intelligent Academic Command Center.md
+```
+
+---
+
+## Quick start
+
+### Prerequisites
+
+- Java 21
+- Maven 3.9+
+- Docker with Compose v2
+
+### Run the backend and database
+
+```bash
+cp .env.example .env          # set a real POSTGRES_PASSWORD
+docker compose up -d --build
+curl http://127.0.0.1:8090/api/v1/ping
+```
+
+The API is published on `127.0.0.1:8090` because `8080` is commonly occupied; change `BACKEND_PORT` in `.env` to move it. PostgreSQL is internal to the Compose network and its data lives in the `pgdata` volume.
+
+### Run the JavaFX desktop
+
+```bash
+mvn -pl desktop -am javafx:run
+```
+
+The desktop defaults to `http://localhost:8090`; override it with `-Duniflow.api.base=http://host:port`.
+
+### Stop
+
+```bash
+docker compose down            # keep the database volume
+docker compose down -v         # also delete data
+```
+
+### Tests
+
+```bash
+mvn test
+```
+
+Tests use Testcontainers, so Docker must be running.
+
+---
+
+## Docker images
+
+| Variant | Reported size | Compressed transfer | Runtime user |
+| --- | ---: | ---: | --- |
+| Optimized (multi-stage, JRE Alpine) | 412 MB | 124 MiB | `uniflow` (uid 10001) |
+| Distroless (hardened) | 378 MB | 111 MiB | `nonroot` (uid 65532) |
+
+The optimized image is the default. It uses a multi-stage build, a JRE instead of a JDK, a non-root user, a layered Spring Boot jar and a BuildKit Maven cache. The Compose service also runs with a read-only root filesystem, `cap_drop: ALL`, `no-new-privileges` and a `tmpfs` for `/tmp`.
+
+A traditional single-stage JDK image was measured at 863 MB / 270 MiB and removed after the comparison; the results are recorded in [docs/architecture.md](docs/architecture.md#152-docker-image-comparison-measured-on-this-machine).
+
+---
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/database-schema.md](docs/database-schema.md) | 35-table schema, ERDs, indexes, constraints, progress/contribution/SM-2 formulas, migration strategy |
+| [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
+| [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
+
+---
+
+## Roadmap
+
+- **M0 — Foundation (done):** Maven multi-module scaffold, Spring Boot + JavaFX, Docker Compose, design docs.
+- **M1 — Identity and academic structure:** users, roles, JWT, schools → years → semesters → modules → enrollments.
+- **M2 — Activities and planner:** deadlines, dashboard, calendar, `.ics`, workload.
+- **M3 — Groups and tasks:** invite codes, task board, comments, weighted progress.
+- **M4 — Teacher workspace:** class overview, submissions, review workflow, grades.
+- **M5 — Group intelligence:** contribution, health, risk prediction, heatmap.
+- **M6 — Exam Coach:** PDF ingestion, quizzes, SM-2, mastery, readiness, grounded assistant.
+- **M7 — Smart features:** scheduler, notification engine, WebSocket, hardening.
+- **M8 — Testing and delivery:** seed data, end-to-end tests, demo, pilot.
+
+The detailed plan, cut list and definition of done are in [docs/plan.md](docs/plan.md).
+
+---
+
+## Notes
+
+- `.env` is gitignored; only `.env.example` is committed.
+- The JavaFX client is intentionally not containerized.
+- The database schema is owned by Flyway; Hibernate runs in `validate` mode.
+- The API is deny-by-default: only `/api/v1/ping` and the health endpoint are public until authentication lands in M1.
