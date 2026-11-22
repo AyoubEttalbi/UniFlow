@@ -1,0 +1,53 @@
+.root-pane {
+    -fx-background-color: linear-gradient(to bottom right, #0b1120, #111c33);
+    -fx-padding: 48;
+}
+
+.title {
+    -fx-font-size: 44px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f8fafc;
+}
+
+.subtitle {
+    -fx-font-size: 15px;
+    -fx-text-fill: #94a3b8;
+}
+
+.status {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #cbd5e1;
+    -fx-padding: 10 0 0 0;
+}
+
+.status.ok {
+    -fx-text-fill: #34d399;
+}
+
+.status.error {
+    -fx-text-fill: #f87171;
+}
+
+.details {
+    -fx-font-size: 12px;
+    -fx-text-fill: #64748b;
+}
+
+.primary {
+    -fx-background-color: #2563eb;
+    -fx-text-fill: #f8fafc;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-padding: 10 26;
+    -fx-background-radius: 8;
+    -fx-cursor: hand;
+}
+
+.primary:hover {
+    -fx-background-color: #3b82f6;
+}
+
+.primary:disabled {
+    -fx-opacity: 0.6;
+}

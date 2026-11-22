@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1.7
+
+FROM maven:3.9-eclipse-temurin-21-alpine AS build
+WORKDIR /workspace
+
+COPY pom.xml ./
+COPY shared/pom.xml shared/pom.xml
+COPY backend/pom.xml backend/pom.xml
+COPY desktop/pom.xml desktop/pom.xml
+
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B -ntp -pl backend -am -Dmaven.test.skip=true -DexcludeGroupIds=com.uniflow \
+    dependency:go-offline
+
+COPY shared/src shared/src
+COPY backend/src backend/src
+
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B -ntp -pl backend -am -Dmaven.test.skip=true package
+
+RUN java -Djarmode=layertools -jar backend/target/uniflow-backend.jar extract --destination /workspace/layers
+RUN mkdir -p /workspace/uploads
+
+FROM gcr.io/distroless/java21-debian12:nonroot
+
+WORKDIR /app
+
+COPY --from=build --chown=nonroot:nonroot /workspace/layers/dependencies/ ./
+COPY --from=build --chown=nonroot:nonroot /workspace/layers/spring-boot-loader/ ./
+COPY --from=build --chown=nonroot:nonroot /workspace/layers/snapshot-dependencies/ ./
+COPY --from=build --chown=nonroot:nonroot /workspace/layers/application/ ./
+COPY --from=build --chown=nonroot:nonroot /workspace/uploads /app/uploads
+
+EXPOSE 8080
+
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "org.springframework.boot.loader.launch.JarLauncher"]

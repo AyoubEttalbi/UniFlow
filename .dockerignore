@@ -1,0 +1,17 @@
+.git
+.gitignore
+.idea
+.vscode
+*.iml
+**/target
+**/src/test
+desktop/src
+docs
+*.md
+.env
+.env.*
+!.env.example
+compose.yaml
+Dockerfile
+docker
+uploads
