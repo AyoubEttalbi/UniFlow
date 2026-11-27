@@ -93,7 +93,7 @@ See [docs/architecture.md](docs/architecture.md) for the full design, security m
 ### Prerequisites
 
 - Java 21
-- Maven 3.9+
+- Maven 3.8.7+
 - Docker with Compose v2
 
 ### Run the backend and database

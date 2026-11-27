@@ -53,6 +53,7 @@ services:
     cap_drop:
       - ALL
     stop_grace_period: 30s
+    # Relies on BusyBox wget in Dockerfile; disable or replace with an external probe if using docker/Dockerfile.distroless.
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 30s

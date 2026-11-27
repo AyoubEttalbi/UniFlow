@@ -53,6 +53,8 @@ erDiagram
     USERS ||--o{ ENROLLMENTS : "enrolls in"
     MODULES ||--o{ ACTIVITIES : "contains"
     ACTIVITIES ||--o{ ACTIVITY_ATTACHMENTS : "has"
+    ACTIVITIES ||--o{ ACTIVITY_COMPLETIONS : "tracks"
+    USERS ||--o{ ACTIVITY_COMPLETIONS : "completes"
     USERS ||--o{ USER_ROLES : "is granted"
     ROLES ||--o{ USER_ROLES : "grants"
     USERS ||--o{ REFRESH_TOKENS : "holds"
@@ -165,6 +167,7 @@ Not in the original table list; required for rotating JWT refresh tokens.
 | --- | --- | --- |
 | `id` | `uuid` | PK |
 | `user_id` | `uuid` | `NOT NULL` FK → `users`, `ON DELETE CASCADE` |
+| `family_id` | `uuid` | `NOT NULL` (shared across a rotation chain for fast family revocation) |
 | `token_hash` | `char(64)` | `NOT NULL`, unique (SHA-256 of the opaque token) |
 | `expires_at` | `timestamptz` | `NOT NULL` |
 | `revoked_at` | `timestamptz` | nullable |
@@ -261,6 +264,21 @@ Not in the original table list; required for rotating JWT refresh tokens.
 | `uploaded_by` | `uuid` | `NOT NULL` FK → `users` |
 | `created_at` | `timestamptz` | `NOT NULL` |
 
+#### `activity_completions`
+
+Tracks each student's personal progress and remaining effort on non-group activities (`COURSE`, `TD`, `TP`, `EXAM`) so the workload calculator and planner know what is finished.
+
+| Column | Type | Constraints / notes |
+| --- | --- | --- |
+| `id` | `uuid` | PK |
+| `activity_id` | `uuid` | `NOT NULL` FK → `activities`, `ON DELETE CASCADE` |
+| `student_id` | `uuid` | `NOT NULL` FK → `users`, `ON DELETE CASCADE` |
+| `status` | `varchar(16)` | `NOT NULL DEFAULT 'NOT_STARTED'`, check in `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED` |
+| `remaining_hours` | `numeric(5,2)` | nullable, check `>= 0` (null defaults to `activities.estimated_hours`; `0` when `COMPLETED`) |
+| `completed_at` | `timestamptz` | nullable |
+| `updated_at` | `timestamptz` | `NOT NULL` |
+| Unique | | `(activity_id, student_id)` |
+
 ### 4.4 Groups
 
 #### `project_groups`
@@ -285,18 +303,23 @@ Not in the original table list; required for rotating JWT refresh tokens.
 | --- | --- | --- |
 | `id` | `uuid` | PK |
 | `group_id` | `uuid` | `NOT NULL` FK → `project_groups`, `ON DELETE CASCADE` |
+| `activity_id` | `uuid` | `NOT NULL` FK → `activities` (matches `project_groups.activity_id`) |
 | `student_id` | `uuid` | `NOT NULL` FK → `users` |
 | `role` | `varchar(8)` | `NOT NULL DEFAULT 'MEMBER'`, check in `LEADER`, `MEMBER` |
 | `joined_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
-| `left_at` | `timestamptz` | nullable |
+| `left_at` | `timestamptz` | nullable (leaving clears `assignee_member_id` on non-`APPROVED` tasks) |
 | Unique | | `(group_id, student_id)` |
 
-**One active leader per group** is enforced by a partial unique index:
+**One active leader per group** and **at most one active group per student per project activity** are enforced by partial unique indexes:
 
 ```sql
 CREATE UNIQUE INDEX ux_group_one_active_leader
     ON group_members (group_id)
     WHERE role = 'LEADER' AND left_at IS NULL;
+
+CREATE UNIQUE INDEX ux_group_one_active_member_per_activity
+    ON group_members (activity_id, student_id)
+    WHERE left_at IS NULL;
 ```
 
 ### 4.5 Tasks, comments, submissions
@@ -324,7 +347,7 @@ CREATE UNIQUE INDEX ux_group_one_active_leader
 | `version` | `bigint` | `NOT NULL DEFAULT 0` (`@Version`) |
 | `created_at`, `updated_at` | `timestamptz` | `NOT NULL` |
 
-**Rule:** the sum of `weight` for a project group’s tasks should be 100. The service validates on publish and warns on edit; it is not a database constraint because tasks are added incrementally.
+**Rule:** the sum of `weight` for a project group’s tasks must be 100 when the group transitions from `FORMING` to `ACTIVE` (and on task mutations while `ACTIVE`). It is not a database constraint because tasks are added incrementally while `FORMING`.
 
 #### `task_comments`
 
@@ -376,19 +399,20 @@ One submission record per task; every re-submission adds a version.
 
 #### `evaluations`
 
-Teacher feedback attached to a submission or directly to a group.
+Teacher feedback attached to a submission, a group, or an individual group member.
 
 | Column | Type | Constraints / notes |
 | --- | --- | --- |
 | `id` | `uuid` | PK |
 | `submission_id` | `uuid` | nullable FK → `task_submissions`, `ON DELETE CASCADE` |
 | `group_id` | `uuid` | nullable FK → `project_groups`, `ON DELETE CASCADE` |
+| `member_id` | `uuid` | nullable FK → `group_members`, `ON DELETE CASCADE` |
 | `evaluator_id` | `uuid` | `NOT NULL` FK → `users` |
 | `score` | `numeric(5,2)` | nullable, check `>= 0` |
 | `max_score` | `numeric(5,2)` | `NOT NULL DEFAULT 100`, check `> 0` |
 | `feedback` | `text` | nullable |
 | `evaluated_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
-| Check | | `submission_id IS NOT NULL OR group_id IS NOT NULL` |
+| Check | | `submission_id IS NOT NULL OR group_id IS NOT NULL OR member_id IS NOT NULL` |
 
 #### `grades`
 
@@ -684,21 +708,23 @@ Only the indexes that matter for real query paths are listed; every FK also gets
 | Table | Index | Serves |
 | --- | --- | --- |
 | `users` | `unique (lower(email))` | login lookup |
-| `refresh_tokens` | `(user_id, expires_at)`, `unique (token_hash)` | refresh/revocation |
+| `refresh_tokens` | `(user_id, expires_at)`, `(family_id)`, `unique (token_hash)` | refresh/revocation |
 | `modules` | `(teacher_id)`, `(semester_id)` | teacher workspace, semester view |
 | `enrollments` | `unique (module_id, student_id)`, `(student_id, status)` | “my modules” |
 | `activities` | `(module_id, due_at) WHERE status = 'PUBLISHED'` | dashboard, calendar, workload |
 | `activities` | `(due_at) WHERE status = 'PUBLISHED'` | global upcoming deadlines |
+| `activity_completions` | `unique (activity_id, student_id)`, `(student_id, status)` | workload remaining hours |
 | `project_groups` | `(activity_id, status)`, `unique (invite_code)` | class overview, join by code |
 | `group_members` | `(student_id)`, `unique (group_id, student_id)` | “my groups”, membership checks |
 | `group_members` | `unique (group_id) WHERE role = 'LEADER' AND left_at IS NULL` | one leader |
+| `group_members` | `unique (activity_id, student_id) WHERE left_at IS NULL` | one active group per project |
 | `tasks` | `(group_id, status)`, `(assignee_member_id, status)` | progress, member workload |
 | `tasks` | `(due_at) WHERE status NOT IN ('APPROVED')` | overdue and upcoming work |
 | `tasks` | `(group_id, is_milestone)` | heatmap columns |
 | `task_comments` | `(task_id, created_at)` | task discussion |
 | `task_submissions` | `unique (task_id)`, `(status, submitted_at)` | review queue |
 | `submission_versions` | `(submission_id, version_no DESC)` | latest version |
-| `evaluations` | `(submission_id)`, `(group_id)`, `(evaluator_id)` | feedback history |
+| `evaluations` | `(submission_id)`, `(group_id)`, `(member_id)`, `(evaluator_id)` | feedback history |
 | `grades` | `(student_id, module_id)`, unique partial indexes | transcript |
 | `peer_reviews` | `unique (group_id, reviewer, reviewee)` | one review per pair |
 | `materials` | `(module_id, type, status)`, `(uploaded_by)` | resource center |
@@ -726,6 +752,8 @@ These are computed in the service layer and never persisted as truth, to avoid s
 
 For a group with tasks `i`, weight `w_i`, progress `p_i ∈ [0,100]`:
 
+If `Σ(w_i) = 0`, all three progress levels return `0`. Otherwise:
+
 ```
 completion factor f_i = 0                     if status = PENDING
                         p_i / 100             if status = IN_PROGRESS
@@ -740,26 +768,30 @@ Example from the specification: Database design 20% (done), Backend 40% (50%), F
 
 ### 6.2 Verified contribution
 
-Per member, each component normalized to `[0,1]`:
+Every component is normalized as a **share across active group members** (`Σ_m share_m = 1` whenever the component has non-zero data):
 
 ```
-C = 0.50 × accepted_effort_share
-  + 0.20 × deliverables_share
-  + 0.15 × peer_review_score
-  + 0.15 × teacher_evaluation_score
+accepted_effort_share_m    = member approved estimated_hours / group approved estimated_hours
+deliverables_share_m       = member approved deliverables    / group approved deliverables
+peer_review_share_m        = member mean peer_review score   / Σ_k member_k mean peer_review score
+teacher_evaluation_share_m = member mean evaluation score    / Σ_k member_k mean evaluation score
+
+C_m = Σ_{k ∈ active_components} (w_k / Σ_{j ∈ active_components} w_j) × share_{k,m}
 ```
 
-`accepted_effort_share` uses `estimated_hours` of `APPROVED` tasks, not task count, which is the anti-inflation mechanism. Weights are configuration, not constants in code.
+Default weights: `0.50` accepted effort, `0.20` deliverables, `0.15` peer review, `0.15` teacher evaluation. Components with zero total across the group are excluded and their weight is redistributed proportionally across active components (if no components have data yet, all active members default to `0`). `accepted_effort_share` uses `estimated_hours` of `APPROVED` tasks, not task count, which is the anti-inflation mechanism. Teacher evaluation uses individual `evaluations.member_id` scores when present, falling back to evaluations on that member's submitted tasks. Weights are configuration, not constants in code.
 
 ### 6.3 Group velocity and projected finish
 
 ```
 velocity          = Σ estimated_hours of tasks approved in the last 7 days / 7
 remaining_effort  = Σ estimated_hours of tasks not APPROVED
-projected_finish  = today + remaining_effort / max(velocity, ε)
 ```
 
-Classification: `ON_TRACK` if projected finish ≤ deadline, `AT_RISK` if ≤ deadline + 3 days, otherwise `BEHIND`.
+Deterministic classification:
+- If `remaining_effort = 0`: `ON_TRACK` (`projected_finish = today`).
+- Else if `velocity > 0`: `projected_finish = today + ceil(remaining_effort / velocity)` days; `ON_TRACK` if `projected_finish ≤ deadline`, `AT_RISK` if `≤ deadline + 3 days`, otherwise `BEHIND`.
+- Else (`velocity = 0`, `remaining_effort > 0`): `projected_finish = null` (no recent approved velocity); `BEHIND` if `today > deadline`, any task is overdue, or `days_until_deadline ≤ 3`; `ON_TRACK` if `project_age < 7 days` with recent `last_activity_at` (within 3 days) and no overdue tasks; otherwise `AT_RISK`.
 
 ### 6.4 Priority score (scheduler)
 
@@ -801,7 +833,9 @@ All components normalized to `[0,100]`; recency uses exponential decay over the 
 | --- | --- |
 | `project_groups.activity_id` must reference an activity of type `PROJECT` | Cross-row check; a trigger would duplicate domain logic |
 | `tasks.assignee_member_id` belongs to `tasks.group_id` | Cross-table membership check |
-| Task weights sum to 100 per group | Tasks are edited incrementally; validate on publish |
+| Task weights sum to 100 per group | Tasks are edited incrementally; validated on `FORMING → ACTIVE` and edits while `ACTIVE` |
+| Member leaving a group | Clears `tasks.assignee_member_id` on non-`APPROVED` tasks in the same transaction |
+| `group_members.activity_id` matches `project_groups.activity_id` | Enforces one active group per student per project via partial unique index |
 | `modules.teacher_id` holds role `TEACHER` | Cross-table role check |
 | `peer_reviews` members belong to the same group | Cross-table check |
 | Submission state transitions | Business workflow; invalid transitions must return a domain error |
@@ -829,7 +863,9 @@ The specification's table list is fully covered. These additions are required to
 
 | Addition | Reason |
 | --- | --- |
-| `refresh_tokens` | Rotating refresh tokens for JWT logout/revocation |
+| `refresh_tokens` | Rotating refresh tokens and `family_id` for JWT logout/family revocation |
+| `activity_completions` | Per-student completion and remaining hours for non-group activities (`TD`, `TP`, `COURSE`, `EXAM`) |
+| `evaluations.member_id` | Individual member teacher evaluation input for verified contribution |
 | `tasks.progress_percent` | Needed to represent “50% done” in the 65% weighted-progress example |
 | `tasks.is_milestone` | Heatmap columns without a separate milestones table |
 | `tasks.blocked_by_task_id` | Health indicator “one task blocks the final submission” |

@@ -4,6 +4,7 @@ target/
 *.iml
 .vscode/
 .env
+.AGENT.md
 uploads/
 *.log
 .DS_Store

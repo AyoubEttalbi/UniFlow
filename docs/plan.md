@@ -38,7 +38,7 @@
 
 - `mvn test` green.
 - `docker compose up -d` healthy.
-- `GET /api/v1/ping` returns 200 without authentication; protected paths reject anonymous callers.
+- `GET /api/v1/ping` returns 200 without authentication; protected paths reject anonymous callers with `401` and an `ApiError` JSON body.
 - Data survives a database container restart.
 
 ---
@@ -77,7 +77,7 @@
 
 **Deliverables**
 
-- Flyway `V2__activities.sql`.
+- Flyway `V2__activities.sql` (including `activity_completions` for tracking remaining hours on `COURSE`/`TD`/`TP`/`EXAM`).
 - CRUD for activities (teacher/admin), publish/close, attachments.
 - Student dashboard: all modules and activities, upcoming deadlines, filters (module, type, status, date), search.
 - Calendar endpoints (month/week), `.ics` export.
