@@ -32,6 +32,12 @@ public class GlobalExceptionHandler {
         this.clock = clock;
     }
 
+    @ExceptionHandler(com.uniflow.backend.common.error.ApiException.class)
+    ResponseEntity<ApiError> onApiException(com.uniflow.backend.common.error.ApiException exception) {
+        return ResponseEntity.status(exception.getStatus())
+                .body(ApiError.of(exception.getCode(), exception.getMessage(), clock.instant()));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiError> onMethodArgumentNotValid(MethodArgumentNotValidException exception) {
         List<FieldViolation> details = exception.getBindingResult().getFieldErrors().stream()
@@ -84,6 +90,12 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> onOptimisticLock(ObjectOptimisticLockingFailureException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiError.of("CONFLICT", "The resource was modified concurrently; reload and retry", clock.instant()));
+    }
+
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    ResponseEntity<ApiError> onDataIntegrityViolation(org.springframework.dao.DataIntegrityViolationException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.of("CONFLICT", "Data integrity constraint violated", clock.instant()));
     }
 
     @ExceptionHandler(AccessDeniedException.class)

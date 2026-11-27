@@ -1,24 +1,51 @@
 .root-pane {
     -fx-background-color: linear-gradient(to bottom right, #0b1120, #111c33);
-    -fx-padding: 48;
+    -fx-padding: 36;
 }
 
 .title {
-    -fx-font-size: 44px;
+    -fx-font-size: 36px;
     -fx-font-weight: bold;
     -fx-text-fill: #f8fafc;
 }
 
 .subtitle {
-    -fx-font-size: 15px;
+    -fx-font-size: 14px;
     -fx-text-fill: #94a3b8;
+}
+
+.card {
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 10;
+    -fx-padding: 24;
+    -fx-effect: dropshadow(three-pass-box, rgba(0, 0, 0, 0.4), 10, 0, 0, 4);
+}
+
+.form-label {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #cbd5e1;
+}
+
+.text-field, .password-field {
+    -fx-background-color: #0f172a;
+    -fx-text-fill: #f8fafc;
+    -fx-prompt-text-fill: #64748b;
+    -fx-padding: 10 14;
+    -fx-background-radius: 6;
+    -fx-border-color: #334155;
+    -fx-border-radius: 6;
+    -fx-border-width: 1;
+}
+
+.text-field:focused, .password-field:focused {
+    -fx-border-color: #3b82f6;
 }
 
 .status {
     -fx-font-size: 13px;
     -fx-font-weight: bold;
     -fx-text-fill: #cbd5e1;
-    -fx-padding: 10 0 0 0;
 }
 
 .status.ok {
@@ -31,16 +58,16 @@
 
 .details {
     -fx-font-size: 12px;
-    -fx-text-fill: #64748b;
+    -fx-text-fill: #94a3b8;
 }
 
 .primary {
     -fx-background-color: #2563eb;
     -fx-text-fill: #f8fafc;
-    -fx-font-size: 14px;
+    -fx-font-size: 13px;
     -fx-font-weight: bold;
-    -fx-padding: 10 26;
-    -fx-background-radius: 8;
+    -fx-padding: 10 20;
+    -fx-background-radius: 6;
     -fx-cursor: hand;
 }
 
@@ -48,6 +75,35 @@
     -fx-background-color: #3b82f6;
 }
 
-.primary:disabled {
+.secondary {
+    -fx-background-color: #334155;
+    -fx-text-fill: #f8fafc;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-padding: 10 20;
+    -fx-background-radius: 6;
+    -fx-cursor: hand;
+}
+
+.secondary:hover {
+    -fx-background-color: #475569;
+}
+
+.primary:disabled, .secondary:disabled {
     -fx-opacity: 0.6;
+}
+
+.user-badge {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #38bdf8;
+}
+
+.role-pill {
+    -fx-background-color: #0369a1;
+    -fx-text-fill: #e0f2fe;
+    -fx-padding: 4 10;
+    -fx-background-radius: 12;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
 }

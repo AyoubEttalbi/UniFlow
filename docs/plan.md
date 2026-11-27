@@ -43,21 +43,22 @@
 
 ---
 
-### M1 — Identity and academic structure
+### M1 — Identity and academic structure (done)
 
 **Goal:** a real login and the academic hierarchy, so every later feature has an owner and a container.
 
-**Deliverables**
+**Deliverables — met**
 
-- Flyway `V1__identity_and_academic_structure.sql`.
+- Flyway `V1__identity_and_academic_structure.sql` and `R__seed_roles.sql`.
 - Entities/repositories/services/controllers for `users`, `roles`, `user_roles`, `refresh_tokens`, `schools`, `academic_years`, `semesters`, `modules`, `enrollments`.
 - `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/me`.
 - JWT filter, `SecurityPrincipal` (user id, school id, roles), method security, ownership helpers.
 - Admin endpoints for structure; teacher endpoints for their modules; student enrollment listing.
 - BCrypt hashing, refresh rotation, reuse detection.
 - Seed roles + a bootstrap admin (env-driven credentials, no hardcoded password).
+- JavaFX desktop login screen with memory token session management and transition to dashboard.
 
-**Acceptance criteria**
+**Acceptance criteria — met**
 
 - A student cannot call teacher/admin endpoints (403).
 - A teacher sees only their modules; a student sees only enrolled modules.

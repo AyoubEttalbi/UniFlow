@@ -168,7 +168,7 @@ Not in the original table list; required for rotating JWT refresh tokens.
 | `id` | `uuid` | PK |
 | `user_id` | `uuid` | `NOT NULL` FK → `users`, `ON DELETE CASCADE` |
 | `family_id` | `uuid` | `NOT NULL` (shared across a rotation chain for fast family revocation) |
-| `token_hash` | `char(64)` | `NOT NULL`, unique (SHA-256 of the opaque token) |
+| `token_hash` | `varchar(64)` | `NOT NULL`, unique (SHA-256 of the opaque token) |
 | `expires_at` | `timestamptz` | `NOT NULL` |
 | `revoked_at` | `timestamptz` | nullable |
 | `replaced_by_id` | `uuid` | nullable FK → `refresh_tokens` (rotation chain) |
