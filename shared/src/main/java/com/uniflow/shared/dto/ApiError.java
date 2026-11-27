@@ -21,7 +21,15 @@ public record ApiError(
         return new ApiError(code, message, List.of(), Instant.now());
     }
 
+    public static ApiError of(String code, String message, Instant timestamp) {
+        return new ApiError(code, message, List.of(), timestamp);
+    }
+
     public static ApiError of(String code, String message, List<FieldViolation> details) {
         return new ApiError(code, message, details, Instant.now());
+    }
+
+    public static ApiError of(String code, String message, List<FieldViolation> details, Instant timestamp) {
+        return new ApiError(code, message, details, timestamp);
     }
 }

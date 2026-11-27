@@ -263,13 +263,13 @@ Three layers, all required:
 2. **Method rules**: `@PreAuthorize("hasRole('TEACHER')")` on teacher use cases, `hasRole('ADMIN')` on structure management.
 3. **Resource rules** in services: a student may only touch groups they belong to; a teacher may only touch modules they teach; `school_id` always comes from the authenticated principal, never from the request body.
 
-The scaffold already denies by default: only `/api/v1/ping` and health are public, and there is no default generated user. The JWT filter is added in milestone M1.
+The scaffold already denies by default: only `/api/v1/ping` and health are public, there is no default generated user, and unauthenticated requests return `401 Unauthorized` with an `ApiError` JSON body. The JWT filter is added in milestone M1.
 
 ### 6.3 Transport and API hardening
 
 - CSRF disabled: stateless API, JWT in the `Authorization` header, no cookies.
 - CORS disabled: the desktop client is not a browser.
-- Error responses never include stack traces or internal messages; `ApiError` has a stable `code`.
+- Error responses never include stack traces or internal messages; `ApiError` has a stable `code` (`UNAUTHORIZED`, `ACCESS_DENIED`, `VALIDATION_FAILED`, `MALFORMED_REQUEST`, `INVALID_PARAMETER`, `MISSING_PARAMETER`, `METHOD_NOT_ALLOWED`, `NOT_FOUND`, `CONFLICT`, `INTERNAL_ERROR`), and Spring Security filter-chain `401`/`403` responses serialize `ApiError` directly via `AuthenticationEntryPoint` and `AccessDeniedHandler`.
 - Input validation with Jakarta Bean Validation; JPA parameter binding only (no string-built SQL).
 - Rate limiting on `/api/v1/auth/**` with an in-memory token bucket per IP + email. Single-instance only; documented limitation.
 - Actuator exposes only `health`, `info`, `metrics`; health details are never shown.

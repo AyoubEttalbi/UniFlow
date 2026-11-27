@@ -2,6 +2,7 @@ package com.uniflow.desktop;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.uniflow.shared.dto.ApiError;
 import com.uniflow.shared.dto.PingResponse;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -79,7 +80,7 @@ public class UniFlowDesktopApp extends Application {
         httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                 .thenApply(response -> {
                     if (response.statusCode() != 200) {
-                        throw new IllegalStateException("HTTP " + response.statusCode());
+                        throw new IllegalStateException(extractErrorMessage(response));
                     }
                     try {
                         return objectMapper.readValue(response.body(), PingResponse.class);
@@ -99,6 +100,18 @@ public class UniFlowDesktopApp extends Application {
                     statusLabel.getStyleClass().add("ok");
                     detailsLabel.setText(ping.service() + " | " + ping.status() + " | " + ping.timestamp());
                 }));
+    }
+
+    private String extractErrorMessage(HttpResponse<String> response) {
+        try {
+            ApiError error = objectMapper.readValue(response.body(), ApiError.class);
+            if (error != null && error.code() != null && error.message() != null) {
+                return error.code() + ": " + error.message();
+            }
+        } catch (Exception ignored) {
+            // Fall back to raw HTTP status when payload is not an ApiError envelope.
+        }
+        return "HTTP " + response.statusCode();
     }
 
     private String describe(Throwable error) {
