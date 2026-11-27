@@ -36,4 +36,32 @@ class ArchitectureTest {
                 .allowEmptyShould(true)
                 .check(CLASSES);
     }
+
+    @Test
+    void commonMustNotDependOnDomainPackages() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.common..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.identity..",
+                        "com.uniflow.backend.academic..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void identityMustNotDependOnAcademic() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.identity..")
+                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.academic..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void academicMustNotAccessIdentityInfrastructureOrEntities() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.academic..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.identity.infrastructure..",
+                        "com.uniflow.backend.identity.domain..")
+                .check(CLASSES);
+    }
 }

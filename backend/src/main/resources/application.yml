@@ -59,3 +59,13 @@ management:
 app:
   storage:
     location: ${STORAGE_LOCATION:./uploads}
+  security:
+    jwt:
+      secret: ${JWT_SECRET:uniflow-development-secret-key-at-least-256-bits-long-for-hmac-sha256}
+      access-token-expiration-seconds: ${JWT_ACCESS_EXPIRATION:900}
+      refresh-token-expiration-seconds: ${JWT_REFRESH_EXPIRATION:604800}
+  bootstrap:
+    admin-email: ${BOOTSTRAP_ADMIN_EMAIL:admin@uniflow.edu}
+    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:Admin1234!}
+    school-code: ${BOOTSTRAP_SCHOOL_CODE:DEFAULT}
+    school-name: ${BOOTSTRAP_SCHOOL_NAME:UniFlow Academic Center}
