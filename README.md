@@ -8,7 +8,7 @@
 ![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-> **Status:** milestone M0 complete — runnable scaffold, Docker environment, database design, architecture and delivery plan. Feature implementation starts at M1 (identity and academic structure).
+> **Status:** milestones M0–M2 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, student planner, calendar and `.ics` export.
 
 ---
 
@@ -124,10 +124,10 @@ docker compose down -v         # also delete data
 ### Tests
 
 ```bash
-mvn test
+mvn -B -ntp verify
 ```
 
-Tests use Testcontainers, so Docker must be running.
+Tests use Testcontainers, so Docker must be running. The suite covers unit tests, integration tests and ArchUnit dependency rules.
 
 ---
 
@@ -148,7 +148,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 
 | Document | Contents |
 | --- | --- |
-| [docs/database-schema.md](docs/database-schema.md) | 35-table schema, ERDs, indexes, constraints, progress/contribution/SM-2 formulas, migration strategy |
+| [docs/database-schema.md](docs/database-schema.md) | 36-table schema, ERDs, indexes, constraints, progress/contribution/SM-2 formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
 | [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
 
@@ -157,8 +157,8 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 ## Roadmap
 
 - **M0 — Foundation (done):** Maven multi-module scaffold, Spring Boot + JavaFX, Docker Compose, design docs.
-- **M1 — Identity and academic structure:** users, roles, JWT, schools → years → semesters → modules → enrollments.
-- **M2 — Activities and planner:** deadlines, dashboard, calendar, `.ics`, workload.
+- **M1 — Identity and academic structure (done):** users, roles, JWT, schools → years → semesters → modules → enrollments.
+- **M2 — Activities and planner (done):** deadlines, dashboard, calendar, `.ics`, workload, attachments, notifications.
 - **M3 — Groups and tasks:** invite codes, task board, comments, weighted progress.
 - **M4 — Teacher workspace:** class overview, submissions, review workflow, grades.
 - **M5 — Group intelligence:** contribution, health, risk prediction, heatmap.
@@ -175,4 +175,4 @@ The detailed plan, cut list and definition of done are in [docs/plan.md](docs/pl
 - `.env` is gitignored; only `.env.example` is committed.
 - The JavaFX client is intentionally not containerized.
 - The database schema is owned by Flyway; Hibernate runs in `validate` mode.
-- The API is deny-by-default: only `/api/v1/ping` and the health endpoint are public until authentication lands in M1.
+- The API is deny-by-default: `/api/v1/auth/**`, `/api/v1/ping` and the health endpoint are public; everything else requires a JWT.

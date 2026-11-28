@@ -1,7 +1,7 @@
 # UniFlow — Implementation Plan
 
 **Goal:** deliver a demo-ready, tested, full-Java academic platform in 8 weeks, with Group Intelligence as the protected differentiator.
-**Baseline:** milestone M0 (scaffold, Docker, schema/architecture design) is complete.
+**Baseline:** milestones M0–M2 are complete and verified (scaffold, Docker, identity, academic structure, activities and planner).
 **Working assumption:** one developer, 15–20 focused hours per week. If you have more time, pull work forward; if less, follow the cut list in §7.
 
 ---
@@ -72,11 +72,11 @@
 
 ---
 
-### M2 — Activities, calendar, and student planner
+### M2 — Activities, calendar, and student planner (done)
 
 **Goal:** the student workspace from System A.
 
-**Deliverables**
+**Deliverables — met**
 
 - Flyway `V2__activities.sql` (including `activity_completions` for tracking remaining hours on `COURSE`/`TD`/`TP`/`EXAM`).
 - CRUD for activities (teacher/admin), publish/close, attachments.
@@ -86,7 +86,7 @@
 - Basic notification records for deadlines (delivery polish in M7).
 - Desktop: login screen, dashboard, activity list, calendar view, filters.
 
-**Acceptance criteria**
+**Acceptance criteria — met**
 
 - The 21-hour workload example can be reproduced from seeded data.
 - `.ics` opens in Google Calendar with correct UTC times.
@@ -94,9 +94,9 @@
 - A teacher cannot publish an activity into another teacher’s module.
 - No N+1: dashboard query count is bounded (assert with Hibernate statistics in a test).
 
-**Tests:** workload math, `.ics` format, filter combinations, publish authorization.
+**Tests:** workload math, `.ics` format, filter combinations and pagination, publish authorization, attachment allowlist, notification ownership, bounded dashboard query count.
 
-**Demo:** student dashboard shows deadlines, remaining hours, and today’s recommended order.
+**Demo:** student dashboard shows deadlines, remaining hours, and today’s recommended order. The 21-hour scenario is seeded by `ActivityIntegrationTest`.
 
 ---
 
@@ -398,11 +398,11 @@ Prepare a fallback recording in case the live demo fails.
 
 ---
 
-## 11. Next actions (start of M1)
+## 11. Next actions (start of M3)
 
-1. Write `V1__identity_and_academic_structure.sql` from `docs/database-schema.md` §4.1–4.2.
-2. Add `identity` and `academic` packages with entities, repositories and services.
-3. Implement `AuthService` + `TokenService` + `JwtAuthenticationFilter`; remove the deny-all placeholder.
-4. Add the login/refresh/logout/me endpoints and the desktop login screen.
-5. Add the permission-matrix test suite and the bootstrap admin seed.
-6. Update `docs/architecture.md` if the token or principal design changes during implementation.
+1. Write `V3__groups_and_tasks.sql` from `docs/database-schema.md` §4.3.
+2. Add the `group` package: entities, repositories, application services and controllers.
+3. Implement project groups, invite codes, membership rules and one-leader-per-group enforcement.
+4. Implement tasks, comments, task weights and the weighted-progress calculator.
+5. Add the desktop group and task views.
+6. Add permission, invariant and algorithm tests, then update the docs and commit M3.

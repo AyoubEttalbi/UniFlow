@@ -1,36 +1,87 @@
 package com.uniflow.desktop;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.uniflow.shared.dto.ActivityResponse;
 import com.uniflow.shared.dto.ApiError;
+import com.uniflow.shared.dto.CalendarEvent;
 import com.uniflow.shared.dto.LoginRequest;
-import com.uniflow.shared.dto.PingResponse;
+import com.uniflow.shared.dto.PageResponse;
+import com.uniflow.shared.dto.PlannerDashboardResponse;
+import com.uniflow.shared.dto.PlannerModule;
 import com.uniflow.shared.dto.RefreshRequest;
 import com.uniflow.shared.dto.TokenResponse;
+import com.uniflow.shared.dto.UpdateCompletionRequest;
 import com.uniflow.shared.dto.UserSummary;
+import com.uniflow.shared.dto.WorkloadItem;
 import javafx.application.Application;
 import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.RowConstraints;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 
+import java.io.File;
+import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 public class UniFlowDesktopApp extends Application {
 
     private static final String API_BASE = System.getProperty("uniflow.api.base", "http://localhost:8090");
+    private static final int PAGE_SIZE = 10;
+    private static final DateTimeFormatter DATE_FORMAT =
+            DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm").withZone(ZoneOffset.UTC);
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -39,16 +90,56 @@ public class UniFlowDesktopApp extends Application {
     private final ObjectMapper objectMapper = new ObjectMapper()
             .registerModule(new JavaTimeModule());
 
+    private final List<PlannerModule> modules = new ArrayList<>();
+
     private Stage primaryStage;
     private TokenResponse currentTokens;
     private UserSummary currentUser;
+    private TabPane tabs;
+
+    private Label totalHoursValue;
+    private Label dailyHoursValue;
+    private Label highWorkloadValue;
+    private Label farthestDeadlineValue;
+    private TableView<WorkloadItem> todayTable;
+    private TableView<WorkloadItem> upcomingTable;
+    private TableView<WorkloadItem> overdueTable;
+    private Label dashboardStatus;
+
+    private ComboBox<PlannerModule> moduleFilter;
+    private ComboBox<String> typeFilter;
+    private ComboBox<String> statusFilter;
+    private TextField searchField;
+    private DatePicker fromPicker;
+    private DatePicker toPicker;
+    private TableView<ActivityResponse> activityTable;
+    private Label activityStatus;
+    private Label pageLabel;
+    private Button previousPageButton;
+    private Button nextPageButton;
+    private Label detailTitle;
+    private Label detailMeta;
+    private Label detailDescription;
+    private Button startButton;
+    private Button completeButton;
+    private Button publishButton;
+    private Button closeButton;
+    private Button archiveButton;
+    private ActivityResponse selectedActivity;
+    private int activityPage;
+    private int activityTotalPages;
+
+    private YearMonth calendarMonth = YearMonth.now();
+    private GridPane calendarGrid;
+    private Label calendarLabel;
+    private Label calendarStatus;
 
     @Override
     public void start(Stage stage) {
         this.primaryStage = stage;
         stage.setTitle("UniFlow — Intelligent Academic Command Center");
-        stage.setMinWidth(640);
-        stage.setMinHeight(520);
+        stage.setMinWidth(1000);
+        stage.setMinHeight(700);
         showLoginView();
         stage.show();
     }
@@ -90,21 +181,18 @@ public class UniFlowDesktopApp extends Application {
         pingButton.setOnAction(e -> {
             pingButton.setDisable(true);
             statusLabel.setText("Pinging backend...");
-            HttpRequest req = HttpRequest.newBuilder()
+            HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(API_BASE + "/api/v1/ping"))
                     .timeout(Duration.ofSeconds(4))
                     .GET()
                     .build();
-            httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                    .thenApply(resp -> {
-                        if (resp.statusCode() == 200) {
-                            return "Backend is ONLINE (" + resp.statusCode() + ")";
-                        }
-                        return extractErrorMessage(resp);
-                    })
-                    .whenComplete((msg, err) -> Platform.runLater(() -> {
+            httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                    .thenApply(response -> response.statusCode() == 200
+                            ? "Backend is ONLINE (" + response.statusCode() + ")"
+                            : extractErrorMessage(response))
+                    .whenComplete((message, error) -> Platform.runLater(() -> {
                         pingButton.setDisable(false);
-                        statusLabel.setText(err != null ? describe(err) : msg);
+                        statusLabel.setText(error != null ? describe(error) : message);
                     }));
         });
 
@@ -121,42 +209,40 @@ public class UniFlowDesktopApp extends Application {
 
             try {
                 String payload = objectMapper.writeValueAsString(new LoginRequest(email, password));
-                HttpRequest req = HttpRequest.newBuilder()
+                HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(API_BASE + "/api/v1/auth/login"))
                         .header("Content-Type", "application/json")
                         .timeout(Duration.ofSeconds(6))
                         .POST(HttpRequest.BodyPublishers.ofString(payload))
                         .build();
 
-                httpClient.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                        .thenCompose(resp -> {
-                            if (resp.statusCode() != 200) {
-                                throw new IllegalStateException(extractErrorMessage(resp));
+                httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                        .thenCompose(response -> {
+                            if (response.statusCode() != 200) {
+                                throw new ApiCallException(extractErrorMessage(response));
                             }
                             try {
-                                TokenResponse tokens = objectMapper.readValue(resp.body(), TokenResponse.class);
+                                TokenResponse tokens = objectMapper.readValue(response.body(), TokenResponse.class);
                                 this.currentTokens = tokens;
-
-                                // Fetch current user info
-                                HttpRequest meReq = HttpRequest.newBuilder()
+                                HttpRequest meRequest = HttpRequest.newBuilder()
                                         .uri(URI.create(API_BASE + "/api/v1/me"))
                                         .header("Authorization", "Bearer " + tokens.accessToken())
                                         .timeout(Duration.ofSeconds(5))
                                         .GET()
                                         .build();
-                                return httpClient.sendAsync(meReq, HttpResponse.BodyHandlers.ofString());
-                            } catch (Exception ex) {
-                                throw new IllegalStateException("Failed to parse token response", ex);
+                                return httpClient.sendAsync(meRequest, HttpResponse.BodyHandlers.ofString());
+                            } catch (Exception exception) {
+                                throw new ApiCallException("Failed to parse token response");
                             }
                         })
-                        .thenApply(meResp -> {
-                            if (meResp.statusCode() != 200) {
-                                throw new IllegalStateException(extractErrorMessage(meResp));
+                        .thenApply(meResponse -> {
+                            if (meResponse.statusCode() != 200) {
+                                throw new ApiCallException(extractErrorMessage(meResponse));
                             }
                             try {
-                                return objectMapper.readValue(meResp.body(), UserSummary.class);
-                            } catch (Exception ex) {
-                                throw new IllegalStateException("Failed to parse user profile", ex);
+                                return objectMapper.readValue(meResponse.body(), UserSummary.class);
+                            } catch (Exception exception) {
+                                throw new ApiCallException("Failed to parse user profile");
                             }
                         })
                         .whenComplete((summary, error) -> Platform.runLater(() -> {
@@ -166,11 +252,11 @@ public class UniFlowDesktopApp extends Application {
                                 return;
                             }
                             this.currentUser = summary;
-                            showDashboardView();
+                            showMainView();
                         }));
-            } catch (Exception ex) {
+            } catch (Exception exception) {
                 loginButton.setDisable(false);
-                statusLabel.setText("Error: " + ex.getMessage());
+                statusLabel.setText("Error: " + exception.getMessage());
             }
         });
 
@@ -183,56 +269,752 @@ public class UniFlowDesktopApp extends Application {
         primaryStage.setScene(scene);
     }
 
-    private void showDashboardView() {
-        Label welcome = new Label("Welcome back, " + currentUser.firstName() + " " + currentUser.lastName());
-        welcome.getStyleClass().add("title");
+    private void showMainView() {
+        BorderPane root = new BorderPane();
+        root.getStyleClass().add("main-root");
+        root.setTop(buildHeader());
 
-        Label email = new Label(currentUser.email() + " | School: " + currentUser.schoolId());
-        email.getStyleClass().add("subtitle");
+        tabs = new TabPane();
+        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        tabs.getTabs().addAll(
+                new Tab("Dashboard", buildDashboardTab()),
+                new Tab("Activities", buildActivitiesTab()),
+                new Tab("Calendar", buildCalendarTab()),
+                new Tab("Account", buildAccountTab())
+        );
+        root.setCenter(tabs);
 
-        HBox rolePills = new HBox(8);
-        rolePills.setAlignment(Pos.CENTER);
-        for (String role : currentUser.roles()) {
-            Label pill = new Label(role);
-            pill.getStyleClass().add("role-pill");
-            rolePills.getChildren().add(pill);
-        }
-
-        Label tokenInfo = new Label("Access Token: active (" + currentTokens.expiresInSeconds() + "s duration)");
-        tokenInfo.getStyleClass().add("details");
-
-        Button logoutButton = new Button("Log out");
-        logoutButton.getStyleClass().add("secondary");
-        logoutButton.setOnAction(e -> {
-            if (currentTokens != null && currentTokens.refreshToken() != null) {
-                try {
-                    String payload = objectMapper.writeValueAsString(new RefreshRequest(currentTokens.refreshToken()));
-                    HttpRequest req = HttpRequest.newBuilder()
-                            .uri(URI.create(API_BASE + "/api/v1/auth/logout"))
-                            .header("Content-Type", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(payload))
-                            .build();
-                    httpClient.sendAsync(req, HttpResponse.BodyHandlers.discarding());
-                } catch (Exception ignored) {
-                }
-            }
-            this.currentTokens = null;
-            this.currentUser = null;
-            showLoginView();
-        });
-
-        VBox card = new VBox(16, welcome, email, rolePills, tokenInfo, logoutButton);
-        card.setAlignment(Pos.CENTER);
-        card.getStyleClass().add("card");
-        card.setMaxWidth(520);
-
-        VBox root = new VBox(card);
-        root.setAlignment(Pos.CENTER);
-        root.getStyleClass().add("root-pane");
-
-        Scene scene = new Scene(root, 640, 520);
+        Scene scene = new Scene(root, 1280, 800);
         scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/app.css")).toExternalForm());
         primaryStage.setScene(scene);
+
+        loadModules();
+        loadDashboard();
+        loadActivities(0);
+        loadCalendar();
+    }
+
+    private HBox buildHeader() {
+        Label brand = new Label("UniFlow");
+        brand.getStyleClass().add("app-title");
+        Label subtitle = new Label("Intelligent Academic Command Center");
+        subtitle.getStyleClass().add("subtitle");
+        VBox brandBox = new VBox(2, brand, subtitle);
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        Label user = new Label(currentUser.firstName() + " " + currentUser.lastName()
+                + " · " + String.join(", ", currentUser.roles()));
+        user.getStyleClass().add("app-user");
+
+        Button logout = new Button("Log out");
+        logout.getStyleClass().add("secondary");
+        logout.setOnAction(e -> logout());
+
+        HBox header = new HBox(12, brandBox, spacer, user, logout);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("app-header");
+        return header;
+    }
+
+    private VBox buildDashboardTab() {
+        totalHoursValue = metricValue();
+        dailyHoursValue = metricValue();
+        highWorkloadValue = metricValue();
+        farthestDeadlineValue = metricValue();
+
+        HBox metrics = new HBox(14,
+                metricCard("Remaining hours", totalHoursValue),
+                metricCard("Recommended today", dailyHoursValue),
+                metricCard("High workload", highWorkloadValue),
+                metricCard("Farthest deadline", farthestDeadlineValue)
+        );
+        metrics.setAlignment(Pos.CENTER_LEFT);
+
+        todayTable = workloadTable("No activities planned for today");
+        upcomingTable = workloadTable("No upcoming deadlines");
+        overdueTable = workloadTable("Nothing overdue");
+
+        VBox upcomingBox = section("Upcoming deadlines", upcomingTable);
+        VBox overdueBox = section("Overdue", overdueTable);
+        HBox lists = new HBox(14, upcomingBox, overdueBox);
+        HBox.setHgrow(upcomingBox, Priority.ALWAYS);
+        HBox.setHgrow(overdueBox, Priority.ALWAYS);
+
+        dashboardStatus = new Label("Loading dashboard...");
+        dashboardStatus.getStyleClass().add("details");
+        Button refresh = new Button("Refresh");
+        refresh.getStyleClass().add("secondary");
+        refresh.setOnAction(e -> loadDashboard());
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox toolbar = new HBox(10, new Label("Planner"), spacer, dashboardStatus, refresh);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+        Label plannerLabel = (Label) toolbar.getChildren().get(0);
+        plannerLabel.getStyleClass().add("section-title");
+
+        VBox content = new VBox(16, toolbar, metrics, section("Today's plan", todayTable), lists);
+        content.setPadding(new Insets(18));
+
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("scroll-pane");
+
+        VBox root = new VBox(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        return root;
+    }
+
+    private VBox buildActivitiesTab() {
+        moduleFilter = new ComboBox<>();
+        moduleFilter.setPromptText("All modules");
+        moduleFilter.setPrefWidth(220);
+        moduleFilter.setCellFactory(list -> moduleCell());
+        moduleFilter.setButtonCell(moduleCell());
+
+        typeFilter = new ComboBox<>(FXCollections.observableArrayList(
+                "All types", "COURSE", "TD", "TP", "PROJECT", "EXAM"));
+        typeFilter.setValue("All types");
+
+        statusFilter = new ComboBox<>(FXCollections.observableArrayList(
+                "All statuses", "DRAFT", "PUBLISHED", "CLOSED", "ARCHIVED"));
+        statusFilter.setValue("All statuses");
+
+        searchField = new TextField();
+        searchField.setPromptText("Search title or description");
+        searchField.setPrefWidth(240);
+        searchField.setOnAction(e -> loadActivities(0));
+
+        fromPicker = new DatePicker();
+        fromPicker.setPromptText("From date");
+        toPicker = new DatePicker();
+        toPicker.setPromptText("To date");
+
+        Button search = new Button("Search");
+        search.getStyleClass().add("primary");
+        search.setOnAction(e -> loadActivities(0));
+
+        HBox filters = new HBox(10, moduleFilter, typeFilter, statusFilter, fromPicker, toPicker, searchField, search);
+        filters.setAlignment(Pos.CENTER_LEFT);
+        filters.getStyleClass().add("filter-bar");
+
+        activityTable = activityTable();
+        activityTable.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> updateActivityDetail(newValue));
+
+        detailTitle = new Label("Select an activity");
+        detailTitle.getStyleClass().add("detail-title");
+        detailMeta = new Label();
+        detailMeta.getStyleClass().add("detail-meta");
+        detailDescription = new Label();
+        detailDescription.setWrapText(true);
+        detailDescription.getStyleClass().add("details");
+
+        startButton = new Button("Update progress");
+        startButton.getStyleClass().add("primary");
+        startButton.setOnAction(e -> updateCompletion("IN_PROGRESS"));
+        completeButton = new Button("Mark completed");
+        completeButton.getStyleClass().add("secondary");
+        completeButton.setOnAction(e -> updateCompletion("COMPLETED"));
+        publishButton = new Button("Publish");
+        publishButton.getStyleClass().add("primary");
+        publishButton.setOnAction(e -> teacherAction("publish"));
+        closeButton = new Button("Close");
+        closeButton.getStyleClass().add("secondary");
+        closeButton.setOnAction(e -> teacherAction("close"));
+        archiveButton = new Button("Archive");
+        archiveButton.getStyleClass().add("secondary");
+        archiveButton.setOnAction(e -> teacherAction("archive"));
+
+        HBox detailActions = new HBox(8, startButton, completeButton, publishButton, closeButton, archiveButton);
+        VBox detail = new VBox(8, detailTitle, detailMeta, detailDescription, detailActions);
+        detail.getStyleClass().add("detail-card");
+
+        previousPageButton = new Button("Previous");
+        previousPageButton.getStyleClass().add("secondary");
+        previousPageButton.setOnAction(e -> loadActivities(Math.max(0, activityPage - 1)));
+        nextPageButton = new Button("Next");
+        nextPageButton.getStyleClass().add("secondary");
+        nextPageButton.setOnAction(e -> loadActivities(activityPage + 1));
+        pageLabel = new Label("Page 1");
+        pageLabel.getStyleClass().add("details");
+        HBox pager = new HBox(10, previousPageButton, pageLabel, nextPageButton);
+        pager.setAlignment(Pos.CENTER_RIGHT);
+
+        activityStatus = new Label("Loading activities...");
+        activityStatus.getStyleClass().add("details");
+
+        VBox root = new VBox(12, filters, activityTable, detail, pager, activityStatus);
+        root.setPadding(new Insets(18));
+        VBox.setVgrow(activityTable, Priority.ALWAYS);
+        return root;
+    }
+
+    private VBox buildCalendarTab() {
+        Button previous = new Button("‹");
+        previous.getStyleClass().add("secondary");
+        previous.setOnAction(e -> {
+            calendarMonth = calendarMonth.minusMonths(1);
+            loadCalendar();
+        });
+        Button next = new Button("›");
+        next.getStyleClass().add("secondary");
+        next.setOnAction(e -> {
+            calendarMonth = calendarMonth.plusMonths(1);
+            loadCalendar();
+        });
+        calendarLabel = new Label();
+        calendarLabel.getStyleClass().add("section-title");
+        Button export = new Button("Export .ics");
+        export.getStyleClass().add("primary");
+        export.setOnAction(e -> exportCalendar());
+        calendarStatus = new Label();
+        calendarStatus.getStyleClass().add("details");
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox header = new HBox(10, previous, calendarLabel, next, spacer, calendarStatus, export);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        calendarGrid = new GridPane();
+        calendarGrid.getStyleClass().add("calendar-grid");
+        calendarGrid.setHgap(6);
+        calendarGrid.setVgap(6);
+        for (int i = 0; i < 7; i++) {
+            ColumnConstraints column = new ColumnConstraints();
+            column.setPercentWidth(100.0 / 7);
+            column.setHgrow(Priority.ALWAYS);
+            calendarGrid.getColumnConstraints().add(column);
+        }
+        RowConstraints headerRow = new RowConstraints();
+        headerRow.setMinHeight(30);
+        headerRow.setPrefHeight(30);
+        calendarGrid.getRowConstraints().add(headerRow);
+        for (int i = 0; i < 6; i++) {
+            RowConstraints row = new RowConstraints();
+            row.setVgrow(Priority.ALWAYS);
+            row.setPercentHeight(100.0 / 6);
+            calendarGrid.getRowConstraints().add(row);
+        }
+
+        VBox root = new VBox(12, header, calendarGrid);
+        root.setPadding(new Insets(18));
+        VBox.setVgrow(calendarGrid, Priority.ALWAYS);
+        return root;
+    }
+
+    private VBox buildAccountTab() {
+        Label title = new Label("Account");
+        title.getStyleClass().add("section-title");
+
+        VBox card = new VBox(8,
+                new Label("Name: " + currentUser.firstName() + " " + currentUser.lastName()),
+                new Label("Email: " + currentUser.email()),
+                new Label("School: " + currentUser.schoolId()),
+                new Label("Roles: " + String.join(", ", currentUser.roles())),
+                new Label("Access token: active (" + currentTokens.expiresInSeconds() + "s)")
+        );
+        card.getStyleClass().add("detail-card");
+
+        Button logout = new Button("Log out");
+        logout.getStyleClass().add("secondary");
+        logout.setOnAction(e -> logout());
+
+        VBox root = new VBox(16, title, card, logout);
+        root.setPadding(new Insets(18));
+        return root;
+    }
+
+    private void loadModules() {
+        sendAsync(authRequest("/api/v1/planner/modules").GET().build(),
+                new TypeReference<List<PlannerModule>>() {
+                },
+                list -> {
+                    modules.clear();
+                    modules.addAll(list);
+                    if (moduleFilter != null) {
+                        moduleFilter.getItems().clear();
+                        moduleFilter.getItems().add(new PlannerModule(null, "ALL", "All modules"));
+                        moduleFilter.getItems().addAll(list);
+                        moduleFilter.getSelectionModel().selectFirst();
+                    }
+                },
+                this::showError);
+    }
+
+    private void loadDashboard() {
+        dashboardStatus.setText("Loading dashboard...");
+        sendAsync(authRequest("/api/v1/planner/dashboard").GET().build(),
+                new TypeReference<PlannerDashboardResponse>() {
+                },
+                dashboard -> {
+                    totalHoursValue.setText(formatNumber(dashboard.totalRemainingHours()));
+                    dailyHoursValue.setText(formatNumber(dashboard.recommendedDailyHours()) + " h");
+                    highWorkloadValue.setText(dashboard.highWorkload() ? "Yes" : "No");
+                    highWorkloadValue.getStyleClass().remove("metric-alert");
+                    if (dashboard.highWorkload()) {
+                        highWorkloadValue.getStyleClass().add("metric-alert");
+                    }
+                    farthestDeadlineValue.setText(dashboard.farthestDeadlineDays() + " days");
+                    todayTable.setItems(FXCollections.observableArrayList(dashboard.todayPlan()));
+                    upcomingTable.setItems(FXCollections.observableArrayList(dashboard.upcoming()));
+                    overdueTable.setItems(FXCollections.observableArrayList(dashboard.overdue()));
+                    dashboardStatus.setText("Updated " + DATE_FORMAT.format(Instant.now()));
+                },
+                error -> {
+                    dashboardStatus.setText("Could not load dashboard");
+                    showError(error);
+                });
+    }
+
+    private void loadActivities(int page) {
+        activityPage = Math.max(page, 0);
+        StringBuilder path = new StringBuilder("/api/v1/activities?page=")
+                .append(activityPage)
+                .append("&size=")
+                .append(PAGE_SIZE);
+
+        PlannerModule module = moduleFilter == null ? null : moduleFilter.getValue();
+        if (module != null && module.id() != null) {
+            path.append("&moduleId=").append(module.id());
+        }
+        if (typeFilter != null && typeFilter.getValue() != null && !"All types".equals(typeFilter.getValue())) {
+            path.append("&type=").append(encode(typeFilter.getValue()));
+        }
+        if (statusFilter != null && statusFilter.getValue() != null && !"All statuses".equals(statusFilter.getValue())) {
+            path.append("&status=").append(encode(statusFilter.getValue()));
+        }
+        if (searchField != null && !searchField.getText().isBlank()) {
+            path.append("&q=").append(encode(searchField.getText().trim()));
+        }
+        if (fromPicker != null && fromPicker.getValue() != null) {
+            path.append("&from=").append(encode(fromPicker.getValue()
+                    .atStartOfDay(ZoneOffset.UTC).toInstant().toString()));
+        }
+        if (toPicker != null && toPicker.getValue() != null) {
+            path.append("&to=").append(encode(toPicker.getValue().plusDays(1)
+                    .atStartOfDay(ZoneOffset.UTC).toInstant().toString()));
+        }
+
+        activityStatus.setText("Loading activities...");
+        sendAsync(authRequest(path.toString()).GET().build(),
+                new TypeReference<PageResponse<ActivityResponse>>() {
+                },
+                result -> {
+                    activityTable.setItems(FXCollections.observableArrayList(result.content()));
+                    activityPage = result.page();
+                    activityTotalPages = result.totalPages();
+                    pageLabel.setText("Page " + (result.page() + 1) + " of " + Math.max(result.totalPages(), 1));
+                    previousPageButton.setDisable(result.page() <= 0);
+                    nextPageButton.setDisable(result.page() + 1 >= result.totalPages());
+                    activityStatus.setText(result.totalElements() + " activities");
+                    if (result.content().isEmpty()) {
+                        updateActivityDetail(null);
+                    }
+                },
+                error -> {
+                    activityStatus.setText("Could not load activities");
+                    showError(error);
+                });
+    }
+
+    private void updateActivityDetail(ActivityResponse activity) {
+        selectedActivity = activity;
+        boolean hasActivity = activity != null;
+        if (!hasActivity) {
+            detailTitle.setText("Select an activity");
+            detailMeta.setText("");
+            detailDescription.setText("");
+            startButton.setVisible(false);
+            completeButton.setVisible(false);
+            publishButton.setVisible(false);
+            closeButton.setVisible(false);
+            archiveButton.setVisible(false);
+            return;
+        }
+
+        detailTitle.setText(activity.title());
+        StringBuilder meta = new StringBuilder();
+        meta.append(activity.moduleCode() == null ? "Module" : activity.moduleCode())
+                .append(" · ")
+                .append(activity.type())
+                .append(" · ")
+                .append(activity.status());
+        if (activity.dueAt() != null) {
+            meta.append(" · due ").append(DATE_FORMAT.format(activity.dueAt()));
+        }
+        meta.append(" · ").append(formatHours(activity.estimatedHours())).append(" estimated");
+        if (activity.remainingHours() != null) {
+            meta.append(" · ").append(formatHours(activity.remainingHours())).append(" remaining");
+        }
+        detailMeta.setText(meta.toString());
+        detailDescription.setText(activity.description() == null || activity.description().isBlank()
+                ? "No description"
+                : activity.description());
+
+        boolean student = isStudent();
+        boolean published = "PUBLISHED".equals(activity.status());
+        boolean project = "PROJECT".equals(activity.type());
+        boolean completed = "COMPLETED".equals(activity.completionStatus());
+
+        startButton.setVisible(student && published && !project);
+        startButton.setManaged(startButton.isVisible());
+        startButton.setDisable(completed);
+        startButton.setText(completed ? "Completed" : "Update progress");
+
+        completeButton.setVisible(student && published && !project);
+        completeButton.setManaged(completeButton.isVisible());
+        completeButton.setDisable(completed);
+
+        publishButton.setVisible(!student && "DRAFT".equals(activity.status()));
+        publishButton.setManaged(publishButton.isVisible());
+
+        closeButton.setVisible(!student && published);
+        closeButton.setManaged(closeButton.isVisible());
+
+        archiveButton.setVisible(!student && (published || "CLOSED".equals(activity.status())));
+        archiveButton.setManaged(archiveButton.isVisible());
+    }
+
+    private void updateCompletion(String status) {
+        if (selectedActivity == null) {
+            return;
+        }
+        ActivityResponse activity = selectedActivity;
+        BigDecimal remaining = activity.remainingHours();
+        if ("IN_PROGRESS".equals(status)) {
+            String defaultValue = remaining == null
+                    ? activity.estimatedHours().toPlainString()
+                    : remaining.toPlainString();
+            TextInputDialog dialog = new TextInputDialog(defaultValue);
+            dialog.setTitle("Update progress");
+            dialog.setHeaderText("Remaining hours for " + activity.title());
+            dialog.setContentText("Hours left:");
+            Optional<String> result = dialog.showAndWait();
+            if (result.isEmpty()) {
+                return;
+            }
+            try {
+                remaining = new BigDecimal(result.get().trim());
+            } catch (NumberFormatException exception) {
+                showError("Enter a valid number of hours.");
+                return;
+            }
+            if (remaining.signum() < 0) {
+                showError("Hours cannot be negative.");
+                return;
+            }
+        } else {
+            remaining = null;
+        }
+
+        UpdateCompletionRequest request = new UpdateCompletionRequest(status, remaining);
+        String path = "/api/v1/activities/" + activity.id() + "/completion";
+        sendAsync(authRequest(path).PUT(jsonBody(request)).build(),
+                new TypeReference<ActivityResponse>() {
+                },
+                updated -> {
+                    loadActivities(activityPage);
+                    loadDashboard();
+                },
+                this::showError);
+    }
+
+    private void teacherAction(String action) {
+        if (selectedActivity == null) {
+            return;
+        }
+        String path = "/api/v1/activities/" + selectedActivity.id() + "/" + action;
+        sendAsync(authRequest(path).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                new TypeReference<ActivityResponse>() {
+                },
+                updated -> {
+                    loadActivities(activityPage);
+                    loadDashboard();
+                },
+                this::showError);
+    }
+
+    private void loadCalendar() {
+        LocalDate first = calendarMonth.atDay(1);
+        LocalDate last = calendarMonth.atEndOfMonth();
+        Instant from = first.atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant to = last.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        calendarStatus.setText("Loading calendar...");
+        String path = "/api/v1/planner/calendar?from=" + encode(from.toString()) + "&to=" + encode(to.toString());
+        sendAsync(authRequest(path).GET().build(),
+                new TypeReference<List<CalendarEvent>>() {
+                },
+                events -> {
+                    renderCalendar(events);
+                    calendarStatus.setText(events.size() + " deadlines");
+                },
+                error -> {
+                    calendarStatus.setText("Could not load calendar");
+                    showError(error);
+                });
+    }
+
+    private void renderCalendar(List<CalendarEvent> events) {
+        calendarGrid.getChildren().clear();
+        String[] weekdays = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        for (int i = 0; i < weekdays.length; i++) {
+            Label label = new Label(weekdays[i]);
+            label.getStyleClass().add("calendar-weekday");
+            label.setMaxWidth(Double.MAX_VALUE);
+            label.setAlignment(Pos.CENTER);
+            calendarGrid.add(label, i, 0);
+        }
+
+        Map<LocalDate, List<CalendarEvent>> eventsByDate = events.stream()
+                .filter(event -> event.dueAt() != null)
+                .collect(Collectors.groupingBy(event ->
+                        event.dueAt().atZone(ZoneOffset.UTC).toLocalDate()));
+
+        LocalDate firstOfMonth = calendarMonth.atDay(1);
+        LocalDate gridStart = firstOfMonth.minusDays(firstOfMonth.getDayOfWeek().getValue() - 1L);
+        LocalDate today = LocalDate.now();
+
+        for (int i = 0; i < 42; i++) {
+            LocalDate date = gridStart.plusDays(i);
+            VBox cell = new VBox(4);
+            cell.getStyleClass().add("calendar-cell");
+            if (date.getMonth() != calendarMonth.getMonth()) {
+                cell.getStyleClass().add("calendar-cell-outside");
+            }
+            if (date.equals(today)) {
+                cell.getStyleClass().add("calendar-cell-today");
+            }
+
+            Label dayNumber = new Label(String.valueOf(date.getDayOfMonth()));
+            dayNumber.getStyleClass().add("calendar-date");
+            cell.getChildren().add(dayNumber);
+
+            List<CalendarEvent> dayEvents = eventsByDate.getOrDefault(date, List.of());
+            dayEvents.stream().limit(3).forEach(event -> {
+                Label eventLabel = new Label(event.title());
+                eventLabel.getStyleClass().add("calendar-event");
+                eventLabel.setMaxWidth(Double.MAX_VALUE);
+                eventLabel.setTooltip(new Tooltip(
+                        (event.moduleCode() == null ? "Module" : event.moduleCode())
+                                + " · " + event.type()
+                                + "\n" + event.title()
+                                + "\nDue " + DATE_FORMAT.format(event.dueAt())));
+                cell.getChildren().add(eventLabel);
+            });
+            if (dayEvents.size() > 3) {
+                Label more = new Label("+" + (dayEvents.size() - 3) + " more");
+                more.getStyleClass().add("calendar-more");
+                cell.getChildren().add(more);
+            }
+
+            cell.setMaxWidth(Double.MAX_VALUE);
+            cell.setMaxHeight(Double.MAX_VALUE);
+            GridPane.setHgrow(cell, Priority.ALWAYS);
+            GridPane.setVgrow(cell, Priority.ALWAYS);
+            calendarGrid.add(cell, i % 7, 1 + i / 7);
+        }
+
+        calendarLabel.setText(calendarMonth.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+                + " " + calendarMonth.getYear());
+    }
+
+    private void exportCalendar() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export UniFlow calendar");
+        chooser.setInitialFileName("uniflow-calendar.ics");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("iCalendar", "*.ics"));
+        File file = chooser.showSaveDialog(primaryStage);
+        if (file == null) {
+            return;
+        }
+
+        LocalDate first = calendarMonth.atDay(1);
+        LocalDate last = calendarMonth.atEndOfMonth();
+        Instant from = first.atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant to = last.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        String path = "/api/v1/planner/calendar.ics?from=" + encode(from.toString())
+                + "&to=" + encode(to.toString());
+
+        httpClient.sendAsync(authRequest(path).GET().build(), HttpResponse.BodyHandlers.ofString())
+                .thenApply(response -> {
+                    if (response.statusCode() != 200) {
+                        throw new ApiCallException(extractErrorMessage(response));
+                    }
+                    return response.body();
+                })
+                .whenComplete((body, error) -> Platform.runLater(() -> {
+                    if (error != null) {
+                        showError(describe(error));
+                        return;
+                    }
+                    try {
+                        Files.writeString(file.toPath(), body, StandardCharsets.UTF_8);
+                        calendarStatus.setText("Exported " + file.getName());
+                    } catch (IOException exception) {
+                        showError("Could not write file: " + exception.getMessage());
+                    }
+                }));
+    }
+
+    private TableView<WorkloadItem> workloadTable(String emptyText) {
+        TableView<WorkloadItem> table = new TableView<>();
+        table.setPlaceholder(new Label(emptyText));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.setPrefHeight(220);
+
+        TableColumn<WorkloadItem, String> title = new TableColumn<>("Activity");
+        title.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
+
+        TableColumn<WorkloadItem, String> module = new TableColumn<>("Module");
+        module.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                cell.getValue().moduleCode() == null ? "—" : cell.getValue().moduleCode()));
+
+        TableColumn<WorkloadItem, String> due = new TableColumn<>("Due");
+        due.setCellValueFactory(cell -> new ReadOnlyStringWrapper(formatInstant(cell.getValue().dueAt())));
+
+        TableColumn<WorkloadItem, String> remaining = new TableColumn<>("Remaining");
+        remaining.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatHours(cell.getValue().remainingHours())));
+
+        TableColumn<WorkloadItem, String> suggested = new TableColumn<>("Today");
+        suggested.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatHours(cell.getValue().suggestedHoursToday())));
+
+        table.getColumns().addAll(title, module, due, remaining, suggested);
+        return table;
+    }
+
+    private TableView<ActivityResponse> activityTable() {
+        TableView<ActivityResponse> table = new TableView<>();
+        table.setPlaceholder(new Label("No activities match these filters"));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+
+        TableColumn<ActivityResponse, String> title = new TableColumn<>("Activity");
+        title.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
+
+        TableColumn<ActivityResponse, String> module = new TableColumn<>("Module");
+        module.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                cell.getValue().moduleCode() == null ? "—" : cell.getValue().moduleCode()));
+
+        TableColumn<ActivityResponse, String> type = new TableColumn<>("Type");
+        type.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().type()));
+
+        TableColumn<ActivityResponse, String> due = new TableColumn<>("Due");
+        due.setCellValueFactory(cell -> new ReadOnlyStringWrapper(formatInstant(cell.getValue().dueAt())));
+
+        TableColumn<ActivityResponse, String> status = new TableColumn<>("Status");
+        status.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
+
+        TableColumn<ActivityResponse, String> remaining = new TableColumn<>("Remaining");
+        remaining.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatHours(cell.getValue().remainingHours())));
+
+        TableColumn<ActivityResponse, String> progress = new TableColumn<>("Progress");
+        progress.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                cell.getValue().completionStatus() == null ? "—" : cell.getValue().completionStatus()));
+
+        table.getColumns().addAll(title, module, type, due, status, remaining, progress);
+        return table;
+    }
+
+    private VBox section(String title, javafx.scene.Node content) {
+        Label label = new Label(title);
+        label.getStyleClass().add("section-title");
+        VBox box = new VBox(8, label, content);
+        VBox.setVgrow(content, Priority.ALWAYS);
+        return box;
+    }
+
+    private VBox metricCard(String label, Label value) {
+        Label caption = new Label(label);
+        caption.getStyleClass().add("metric-label");
+        VBox card = new VBox(4, value, caption);
+        card.getStyleClass().add("metric-card");
+        card.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(card, Priority.ALWAYS);
+        return card;
+    }
+
+    private Label metricValue() {
+        Label label = new Label("—");
+        label.getStyleClass().add("metric-value");
+        return label;
+    }
+
+    private ListCell<PlannerModule> moduleCell() {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(PlannerModule item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.code() + " — " + item.name());
+            }
+        };
+    }
+
+    private HttpRequest.Builder authRequest(String path) {
+        return HttpRequest.newBuilder()
+                .uri(URI.create(API_BASE + path))
+                .header("Authorization", "Bearer " + currentTokens.accessToken())
+                .timeout(Duration.ofSeconds(10));
+    }
+
+    private HttpRequest.BodyPublisher jsonBody(Object payload) {
+        try {
+            return HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not serialize request", exception);
+        }
+    }
+
+    private <T> void sendAsync(
+            HttpRequest request,
+            TypeReference<T> type,
+            Consumer<T> onSuccess,
+            Consumer<String> onError
+    ) {
+        httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                .thenApply(response -> {
+                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                        throw new ApiCallException(extractErrorMessage(response));
+                    }
+                    try {
+                        return objectMapper.readValue(response.body(), type);
+                    } catch (Exception exception) {
+                        throw new ApiCallException("Could not parse response: " + exception.getMessage());
+                    }
+                })
+                .whenComplete((value, error) -> Platform.runLater(() -> {
+                    if (error != null) {
+                        onError.accept(describe(error));
+                    } else {
+                        onSuccess.accept(value);
+                    }
+                }));
+    }
+
+    private boolean isStudent() {
+        return currentUser != null && currentUser.roles().contains("STUDENT");
+    }
+
+    private void logout() {
+        if (currentTokens != null && currentTokens.refreshToken() != null) {
+            try {
+                String payload = objectMapper.writeValueAsString(new RefreshRequest(currentTokens.refreshToken()));
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(API_BASE + "/api/v1/auth/logout"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(payload))
+                        .build();
+                httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+            } catch (Exception ignored) {
+            }
+        }
+        currentTokens = null;
+        currentUser = null;
+        modules.clear();
+        showLoginView();
     }
 
     private String extractErrorMessage(HttpResponse<String> response) {
@@ -254,7 +1036,37 @@ public class UniFlowDesktopApp extends Application {
         return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
     }
 
+    private void showError(String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle("UniFlow");
+        alert.setHeaderText("Request failed");
+        alert.setContentText(message);
+        alert.showAndWait();
+    }
+
+    private String formatInstant(Instant value) {
+        return value == null ? "—" : DATE_FORMAT.format(value);
+    }
+
+    private String formatHours(BigDecimal value) {
+        return value == null ? "—" : value.stripTrailingZeros().toPlainString() + " h";
+    }
+
+    private String formatNumber(BigDecimal value) {
+        return value == null ? "—" : value.stripTrailingZeros().toPlainString();
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
     public static void main(String[] args) {
         launch(args);
+    }
+
+    private static final class ApiCallException extends RuntimeException {
+        private ApiCallException(String message) {
+            super(message);
+        }
     }
 }

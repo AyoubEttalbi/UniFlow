@@ -43,7 +43,41 @@ class ArchitectureTest {
                 .that().resideInAPackage("com.uniflow.backend.common..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "com.uniflow.backend.identity..",
-                        "com.uniflow.backend.academic..")
+                        "com.uniflow.backend.academic..",
+                        "com.uniflow.backend.activity..",
+                        "com.uniflow.backend.notification..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void activityMustNotDependOnAcademicOrIdentityInfrastructureOrEntities() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.activity..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.academic.infrastructure..",
+                        "com.uniflow.backend.academic.domain..",
+                        "com.uniflow.backend.identity.infrastructure..",
+                        "com.uniflow.backend.identity.domain..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void notificationMustNotDependOnActivityInfrastructure() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.notification..")
+                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.activity.infrastructure..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void academicAndIdentityMustNotDependOnActivityOrNotification() {
+        noClasses()
+                .that().resideInAnyPackage(
+                        "com.uniflow.backend.academic..",
+                        "com.uniflow.backend.identity..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.activity..",
+                        "com.uniflow.backend.notification..")
                 .check(CLASSES);
     }
 
