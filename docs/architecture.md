@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; milestone M0 (scaffold, containers, database) is implemented and verified.
+**Status:** target architecture; milestones M0–M2 (scaffold, containers, identity, academic structure, activities, planner) are implemented and verified.
 
 ---
 
@@ -98,10 +98,10 @@ uniflow-parent
 com.uniflow.backend
 ├── UniFlowApplication
 ├── common
-│   ├── config          SecurityConfig, JacksonConfig, OpenApiConfig
 │   ├── error           ApiException, GlobalExceptionHandler, error codes
 │   ├── security        JWT filter, principal, method-security helpers
-│   └── web             PageResponse mapping, request-id filter
+│   └── storage         StorageService, LocalFileStorageService, StoredFile
+├── config              SecurityConfig, TimeConfig
 ├── identity            users, roles, authentication, refresh tokens
 ├── academic            schools, academic years, semesters, modules, enrollments
 ├── activity            activities, calendar, workload, scheduler, .ics export
@@ -263,7 +263,7 @@ Three layers, all required:
 2. **Method rules**: `@PreAuthorize("hasRole('TEACHER')")` on teacher use cases, `hasRole('ADMIN')` on structure management.
 3. **Resource rules** in services: a student may only touch groups they belong to; a teacher may only touch modules they teach; `school_id` always comes from the authenticated principal, never from the request body.
 
-The scaffold already denies by default: only `/api/v1/ping` and health are public, there is no default generated user, and unauthenticated requests return `401 Unauthorized` with an `ApiError` JSON body. The JWT filter is added in milestone M1.
+The API denies by default: only `/api/v1/auth/**`, `/api/v1/ping` and health are public; every other request requires a JWT and unauthenticated calls return `401 Unauthorized` with an `ApiError` JSON body. The JWT filter, refresh rotation and resource-level ownership checks are implemented.
 
 ### 6.3 Transport and API hardening
 
@@ -279,7 +279,7 @@ The scaffold already denies by default: only `/api/v1/ping` and health are publi
 ### 6.4 File upload security
 
 - Max 20 MB per file, 25 MB per request (configurable).
-- PDF magic bytes checked (`%PDF-`), extension and declared MIME allowlist, server-side content type.
+- Magic bytes checked for each allowlisted type (PDF, Office/ZIP, images), declared MIME allowlist, server-side content type.
 - Storage key is a generated UUID path; the original filename is stored only as a display label.
 - Path traversal impossible: the storage service resolves and normalizes paths under the configured root and rejects escapes.
 - SHA-256 checksum stored for deduplication and integrity.
@@ -325,12 +325,12 @@ Rules of thumb:
 | Format | JSON, camelCase, ISO-8601 UTC timestamps |
 | Errors | `ApiError { code, message, details[], timestamp }` with stable codes (`VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `FORBIDDEN`, `INTERNAL_ERROR`) |
 | Pagination | `?page=0&size=20&sort=dueAt,asc`; `size` capped at 100; `PageResponse<T>` |
-| Filtering | explicit query parameters (`moduleId`, `type`, `status`, `dueBefore`) |
+| Filtering | explicit query parameters (`moduleId`, `type`, `status`, `from`, `to`, `q`) |
 | Validation | Bean Validation; 400 with per-field `details` |
 | Optimistic concurrency | DTOs carry `version`; stale writes return 409 |
-| File download | `GET /api/v1/files/{storageKey}` authorized per resource, streamed with `Content-Disposition` |
+| File download | `GET /api/v1/activities/{activityId}/attachments/{attachmentId}` authorized per resource, streamed with `Content-Disposition` |
 | WebSocket | `/ws/notifications`, JSON text frames, JWT in the handshake header |
-| OpenAPI | springdoc-openapi generated from controllers (added in M2) |
+| OpenAPI | springdoc-openapi generated from controllers (planned; not required for the MVP) |
 
 Versioning strategy: URL major version, additive changes within a version. Breaking changes require `/api/v2` and a deprecation window.
 
