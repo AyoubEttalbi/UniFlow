@@ -100,6 +100,10 @@ public class GroupAccessService {
         }
     }
 
+    public void requireViewGroupById(SecurityPrincipal principal, UUID groupId) {
+        requireViewGroup(principal, requireGroup(groupId));
+    }
+
     public void requireManageGroup(SecurityPrincipal principal, ProjectGroup group) {
         ProjectCatalog.ProjectInfo project = requireGroupProject(principal, group);
         requireManageProject(principal, project);
@@ -119,5 +123,22 @@ public class GroupAccessService {
 
     public Optional<GroupMember> findActiveMember(UUID groupId, UUID studentId) {
         return memberRepository.findByGroupIdAndStudentIdAndLeftAtIsNull(groupId, studentId);
+    }
+
+    public UUID requireActiveMemberId(UUID groupId, UUID studentId) {
+        return findActiveMember(groupId, studentId)
+                .orElseThrow(() -> ApiException.badRequest("INVALID_MEMBER", "Student is not an active group member"))
+                .getId();
+    }
+
+    public UUID requireMemberIdInGroup(UUID groupId, UUID memberId) {
+        return memberRepository.findByIdAndGroupId(memberId, groupId)
+                .filter(member -> member.getLeftAt() == null)
+                .orElseThrow(() -> ApiException.badRequest("INVALID_MEMBER", "Member is not active in this group"))
+                .getId();
+    }
+
+    public boolean isActiveMember(UUID groupId, UUID studentId) {
+        return findActiveMember(groupId, studentId).isPresent();
     }
 }

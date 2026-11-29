@@ -260,7 +260,7 @@ Not in the original table list; required for rotating JWT refresh tokens.
 | `storage_key` | `varchar(255)` | `NOT NULL`, unique; generated path on disk |
 | `content_type` | `varchar(128)` | `NOT NULL` |
 | `size_bytes` | `bigint` | `NOT NULL`, check `> 0` |
-| `checksum_sha256` | `char(64)` | `NOT NULL` |
+| `checksum_sha256` | `varchar(64)` | `NOT NULL` |
 | `uploaded_by` | `uuid` | `NOT NULL` FK → `users` |
 | `created_at` | `timestamptz` | `NOT NULL` |
 
@@ -403,7 +403,7 @@ One submission record per task; every re-submission adds a version.
 | `storage_key` | `varchar(255)` | `NOT NULL`, unique |
 | `content_type` | `varchar(128)` | `NOT NULL` |
 | `size_bytes` | `bigint` | `NOT NULL`, check `> 0` |
-| `checksum_sha256` | `char(64)` | `NOT NULL` |
+| `checksum_sha256` | `varchar(64)` | `NOT NULL` |
 | `notes` | `text` | nullable |
 | `created_by` | `uuid` | `NOT NULL` FK → `users` |
 | `created_at` | `timestamptz` | `NOT NULL` |
@@ -499,7 +499,7 @@ CREATE UNIQUE INDEX ux_grades_module ON grades (module_id, student_id)
 | `storage_key` | `varchar(255)` | `NOT NULL`, unique |
 | `content_type` | `varchar(128)` | `NOT NULL` |
 | `size_bytes` | `bigint` | `NOT NULL`, check `> 0` |
-| `checksum_sha256` | `char(64)` | `NOT NULL` |
+| `checksum_sha256` | `varchar(64)` | `NOT NULL` |
 | `page_count` | `integer` | nullable (PDF only) |
 | `notes` | `text` | nullable |
 | `created_by` | `uuid` | `NOT NULL` FK → `users` |

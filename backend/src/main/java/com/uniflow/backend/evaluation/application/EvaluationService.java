@@ -1,0 +1,171 @@
+package com.uniflow.backend.evaluation.application;
+
+import com.uniflow.backend.academic.application.AcademicCatalog;
+import com.uniflow.backend.common.error.ApiException;
+import com.uniflow.backend.common.security.SecurityPrincipal;
+import com.uniflow.backend.evaluation.domain.Grade;
+import com.uniflow.backend.evaluation.domain.GradeSource;
+import com.uniflow.backend.evaluation.domain.PeerReview;
+import com.uniflow.backend.evaluation.infrastructure.EvaluationRepository;
+import com.uniflow.backend.evaluation.infrastructure.GradeRepository;
+import com.uniflow.backend.evaluation.infrastructure.PeerReviewRepository;
+import com.uniflow.backend.group.application.GroupAccessService;
+import com.uniflow.shared.dto.GradeRequest;
+import com.uniflow.shared.dto.GradeResponse;
+import com.uniflow.shared.dto.PeerReviewRequest;
+import com.uniflow.shared.dto.PeerReviewResponse;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+@Service
+public class EvaluationService implements com.uniflow.backend.group.application.EvaluationPort {
+
+    private final GradeRepository gradeRepository;
+    private final PeerReviewRepository peerReviewRepository;
+    private final EvaluationRepository evaluationRepository;
+    private final AcademicCatalog academicCatalog;
+    private final GroupAccessService groupAccessService;
+    private final Clock clock;
+
+    public EvaluationService(
+            GradeRepository gradeRepository,
+            PeerReviewRepository peerReviewRepository,
+            EvaluationRepository evaluationRepository,
+            AcademicCatalog academicCatalog,
+            GroupAccessService groupAccessService,
+            Clock clock
+    ) {
+        this.gradeRepository = gradeRepository;
+        this.peerReviewRepository = peerReviewRepository;
+        this.evaluationRepository = evaluationRepository;
+        this.academicCatalog = academicCatalog;
+        this.groupAccessService = groupAccessService;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public GradeResponse saveGrade(SecurityPrincipal principal, UUID moduleId, GradeRequest request) {
+        requireModuleManager(principal, moduleId);
+        if (request.studentId() == null || !academicCatalog.isStudentEnrolled(moduleId, request.studentId())) {
+            throw ApiException.badRequest("INVALID_STUDENT", "Student is not enrolled in this module");
+        }
+        BigDecimal score = request.score();
+        BigDecimal maxScore = request.maxScore() == null ? BigDecimal.valueOf(20) : request.maxScore();
+        if (score == null || score.signum() < 0 || maxScore.signum() <= 0 || score.compareTo(maxScore) > 0) {
+            throw ApiException.badRequest("INVALID_GRADE", "Score must be between 0 and maxScore");
+        }
+        GradeSource source = parseSource(request.source());
+        Instant publishedAt = Boolean.TRUE.equals(request.publish()) ? clock.instant() : null;
+
+        Grade grade = request.activityId() == null
+                ? gradeRepository.findByModuleIdAndStudentIdAndActivityIdIsNull(moduleId, request.studentId()).orElse(null)
+                : gradeRepository.findByModuleIdAndStudentIdAndActivityId(moduleId, request.studentId(), request.activityId()).orElse(null);
+        if (grade == null) {
+            grade = new Grade(moduleId, request.studentId(), request.activityId(), score, maxScore, source);
+        } else {
+            grade.update(score, maxScore, publishedAt != null ? publishedAt : grade.getPublishedAt());
+        }
+        grade = gradeRepository.saveAndFlush(grade);
+        return toGradeResponse(grade);
+    }
+
+    @Transactional(readOnly = true)
+    public List<GradeResponse> grades(SecurityPrincipal principal, UUID moduleId) {
+        requireModuleManager(principal, moduleId);
+        return gradeRepository.findAllByModuleIdOrderByCreatedAtDesc(moduleId).stream()
+                .map(this::toGradeResponse)
+                .toList();
+    }
+
+    @Transactional
+    public PeerReviewResponse addPeerReview(SecurityPrincipal principal, UUID groupId, PeerReviewRequest request) {
+        verifyGroupAccess(principal, groupId);
+        UUID reviewerId = groupAccessService.requireActiveMemberId(groupId, principal.userId());
+        UUID revieweeId = groupAccessService.requireMemberIdInGroup(groupId, request.revieweeMemberId());
+        if (reviewerId.equals(revieweeId)) {
+            throw ApiException.badRequest("INVALID_REVIEW", "A member cannot review themselves");
+        }
+        if (peerReviewRepository.existsByGroupIdAndReviewerMemberIdAndRevieweeMemberId(groupId, reviewerId, revieweeId)) {
+            throw ApiException.conflict("REVIEW_ALREADY_EXISTS", "This peer review already exists");
+        }
+        BigDecimal score = request.score();
+        if (score == null || score.signum() < 0 || score.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw ApiException.badRequest("INVALID_SCORE", "Peer review score must be between 0 and 100");
+        }
+        PeerReview review = peerReviewRepository.saveAndFlush(new PeerReview(
+                groupId, reviewerId, revieweeId, request.taskId(), score, request.comment(), clock.instant()));
+        return toPeerReviewResponse(review);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PeerReviewResponse> peerReviews(SecurityPrincipal principal, UUID groupId) {
+        verifyGroupAccess(principal, groupId);
+        return peerReviewRepository.findAllByGroupIdOrderByCreatedAtDesc(groupId).stream()
+                .map(this::toPeerReviewResponse)
+                .toList();
+    }
+
+    private void verifyGroupAccess(SecurityPrincipal principal, UUID groupId) {
+        groupAccessService.requireViewGroupById(principal, groupId);
+    }
+
+    @Override
+    public void recordSubmissionReview(UUID submissionId, UUID groupId, UUID evaluatorId,
+                                       BigDecimal score, BigDecimal maxScore, String feedback, Instant now) {
+        evaluationRepository.saveAndFlush(new com.uniflow.backend.evaluation.domain.Evaluation(
+                submissionId, groupId, null, evaluatorId, score, maxScore, feedback, now));
+    }
+
+    @Override
+    public List<com.uniflow.shared.dto.EvaluationResponse> history(UUID submissionId) {
+        return evaluationRepository.findAllBySubmissionIdOrderByEvaluatedAtAsc(submissionId).stream()
+                .map(this::toEvaluationResponse)
+                .toList();
+    }
+
+    private com.uniflow.shared.dto.EvaluationResponse toEvaluationResponse(
+            com.uniflow.backend.evaluation.domain.Evaluation evaluation) {
+        return new com.uniflow.shared.dto.EvaluationResponse(
+                evaluation.getId(), evaluation.getSubmissionId(), evaluation.getGroupId(), evaluation.getMemberId(),
+                evaluation.getEvaluatorId(), evaluation.getScore(), evaluation.getMaxScore(),
+                evaluation.getFeedback(), evaluation.getEvaluatedAt());
+    }
+
+    private void requireModuleManager(SecurityPrincipal principal, UUID moduleId) {
+        var module = academicCatalog.findModule(principal.schoolId(), moduleId)
+                .orElseThrow(() -> ApiException.notFound("MODULE_NOT_FOUND", "Module not found"));
+        if (!principal.hasRole("ADMIN") && !module.teacherId().equals(principal.userId())) {
+            throw ApiException.forbidden("ACCESS_DENIED", "You cannot manage this module");
+        }
+    }
+
+    private GradeSource parseSource(String source) {
+        if (source == null || source.isBlank()) {
+            return GradeSource.TEACHER;
+        }
+        try {
+            return GradeSource.valueOf(source.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw ApiException.badRequest("INVALID_GRADE_SOURCE", "Unknown grade source");
+        }
+    }
+
+    private GradeResponse toGradeResponse(Grade grade) {
+        return new GradeResponse(
+                grade.getId(), grade.getModuleId(), grade.getStudentId(), grade.getActivityId(),
+                grade.getScore(), grade.getMaxScore(), grade.getSource().name(), grade.getPublishedAt());
+    }
+
+    private PeerReviewResponse toPeerReviewResponse(PeerReview review) {
+        return new PeerReviewResponse(
+                review.getId(), review.getGroupId(), review.getReviewerMemberId(), review.getRevieweeMemberId(),
+                review.getTaskId(), review.getScore(), review.getComment(), review.getCreatedAt());
+    }
+}

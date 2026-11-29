@@ -67,4 +67,12 @@ public class ActivityLog {
     public String getAction() {
         return action;
     }
+
+    public java.util.UUID getActorId() {
+        return actorId;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
 }

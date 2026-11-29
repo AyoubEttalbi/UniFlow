@@ -1,7 +1,7 @@
 # UniFlow — Implementation Plan
 
 **Goal:** deliver a demo-ready, tested, full-Java academic platform in 8 weeks, with Group Intelligence as the protected differentiator.
-**Baseline:** milestones M0–M3 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups and weighted progress).
+**Baseline:** milestones M0–M4 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions and teacher workspace).
 **Working assumption:** one developer, 15–20 focused hours per week. If you have more time, pull work forward; if less, follow the cut list in §7.
 
 ---
@@ -128,11 +128,11 @@
 
 ---
 
-### M4 — Teacher workspace, submissions, and review
+### M4 — Teacher workspace, submissions, and review (done)
 
 **Goal:** the monitoring and evaluation environment (Systems C and B, part 2).
 
-**Deliverables**
+**Deliverables — met**
 
 - Flyway `V4__evaluation.sql`.
 - Class overview table for a project; at-risk list; ranking.
@@ -142,7 +142,7 @@
 - Teacher announcements (creates notifications).
 - Desktop: teacher dashboard, group drill-down, review queue, submission diff/history.
 
-**Acceptance criteria**
+**Acceptance criteria — met**
 
 - Invalid transitions are rejected (`CHANGES_REQUESTED → APPROVED` must fail).
 - Every re-submission increments `version_no` and preserves previous files.
@@ -150,7 +150,7 @@
 - A teacher cannot review a group from another teacher’s module.
 - Approving a submission updates the approved progress and the contribution inputs.
 
-**Tests:** state-machine transition matrix, versioning, feedback history, teacher ownership, inactive query.
+**Tests:** state-machine transitions, versioning and file preservation, feedback history, teacher ownership, class overview, ranking, inactive report, announcements, grades and peer reviews.
 
 **Demo:** teacher sees Group 03 at risk, opens it, requests changes, student resubmits, teacher approves.
 
@@ -398,11 +398,10 @@ Prepare a fallback recording in case the live demo fails.
 
 ---
 
-## 11. Next actions (start of M3)
+## 11. Next actions (start of M5)
 
-1. Write `V3__groups_and_tasks.sql` from `docs/database-schema.md` §4.3.
-2. Add the `group` package: entities, repositories, application services and controllers.
-3. Implement project groups, invite codes, membership rules and one-leader-per-group enforcement.
-4. Implement tasks, comments, task weights and the weighted-progress calculator.
-5. Add the desktop group and task views.
-6. Add permission, invariant and algorithm tests, then update the docs and commit M3.
+1. Add `group.domain.ContributionCalculator` with the four weighted components.
+2. Implement group health flags and risk prediction from `docs/database-schema.md` §6.2–6.3.
+3. Build the class heatmap (groups × milestone tasks) with bounded queries.
+4. Add ranking and inactive-student insights to the teacher desktop.
+5. Add unit tests for contribution, health and risk with fixed clocks, then update the docs and commit M5.

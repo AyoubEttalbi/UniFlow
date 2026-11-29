@@ -42,6 +42,7 @@ public class DefaultProjectCatalog implements ProjectCatalog {
                 activity.getSchoolId(),
                 activity.getModuleId(),
                 activity.getStatus().name(),
+                activity.getDueAt(),
                 activity.isAllowStudentGroups(),
                 activity.getMaxGroupSize()
         );
