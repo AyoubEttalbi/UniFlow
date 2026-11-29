@@ -343,14 +343,14 @@
     -fx-font-size: 10px;
 }
 
-.heatmap-cell-ok {
+.table-view .table-cell.heatmap-cell-ok {
     -fx-text-fill: #34d399;
 }
 
-.heatmap-cell-watch {
+.table-view .table-cell.heatmap-cell-watch {
     -fx-text-fill: #fbbf24;
 }
 
-.heatmap-cell-alert {
+.table-view .table-cell.heatmap-cell-alert {
     -fx-text-fill: #f87171;
 }

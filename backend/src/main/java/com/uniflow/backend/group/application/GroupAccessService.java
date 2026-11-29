@@ -97,7 +97,7 @@ public class GroupAccessService {
         return project;
     }
 
-    public void requireViewGroup(SecurityPrincipal principal, ProjectGroup group) {
+    public ProjectCatalog.ProjectInfo requireViewGroup(SecurityPrincipal principal, ProjectGroup group) {
         ProjectCatalog.ProjectInfo project = requireGroupProject(principal, group);
         if (!canViewProject(principal, project)) {
             throw ApiException.forbidden("ACCESS_DENIED", "You cannot access this group");
@@ -105,6 +105,7 @@ public class GroupAccessService {
         if (principal.hasRole("STUDENT")) {
             requireActiveMember(principal, group.getId());
         }
+        return project;
     }
 
     public void requireViewGroupById(SecurityPrincipal principal, UUID groupId) {

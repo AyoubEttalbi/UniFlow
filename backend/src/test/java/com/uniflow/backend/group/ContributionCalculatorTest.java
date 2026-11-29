@@ -17,20 +17,20 @@ class ContributionCalculatorTest {
             new BigDecimal("0.15"), new BigDecimal("0.15"));
 
     @Test
-    void reproducesMemberAtFivePercentWhenEffortIsTheOnlyEvidence() {
+    void reproducesEightyPercentDoneWithMemberAtFivePercent() {
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
         UUID c = UUID.randomUUID();
         List<ContributionCalculator.MemberInput> members = List.of(
-                new ContributionCalculator.MemberInput(a, "Member A", new BigDecimal("18"), 0),
+                new ContributionCalculator.MemberInput(a, "Member A", new BigDecimal("16"), 0),
                 new ContributionCalculator.MemberInput(b, "Member B", new BigDecimal("1"), 0),
-                new ContributionCalculator.MemberInput(c, "Member C", new BigDecimal("1"), 0));
+                new ContributionCalculator.MemberInput(c, "Member C", new BigDecimal("3"), 0));
 
         ContributionCalculator.Result result = new ContributionCalculator(weights).calculate(members, List.of(), List.of());
 
         assertThat(result.activeComponents()).containsExactly("ACCEPTED_EFFORT");
         assertThat(result.members()).extracting(ContributionCalculator.MemberResult::contribution)
-                .containsExactly(new BigDecimal("0.9000"), new BigDecimal("0.0500"), new BigDecimal("0.0500"));
+                .containsExactly(new BigDecimal("0.8000"), new BigDecimal("0.0500"), new BigDecimal("0.1500"));
         assertThat(result.totalContribution()).isEqualByComparingTo("1.0000");
     }
 

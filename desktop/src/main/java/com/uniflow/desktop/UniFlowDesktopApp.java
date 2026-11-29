@@ -8,7 +8,6 @@ import com.uniflow.shared.dto.ActivityResponse;
 import com.uniflow.shared.dto.ApiError;
 import com.uniflow.shared.dto.CalendarEvent;
 import com.uniflow.shared.dto.ClassOverviewResponse;
-import com.uniflow.shared.dto.ContributionResponse;
 import com.uniflow.shared.dto.EvaluationResponse;
 import com.uniflow.shared.dto.GroupIntelligenceResponse;
 import com.uniflow.shared.dto.GroupOverviewResponse;
@@ -51,6 +50,7 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
@@ -122,8 +122,10 @@ public class UniFlowDesktopApp extends Application {
     private final AtomicLong activityRequestSeq = new AtomicLong();
     private final AtomicLong groupRequestSeq = new AtomicLong();
     private final AtomicLong submissionRequestSeq = new AtomicLong();
+    private final AtomicLong overviewRequestSeq = new AtomicLong();
+    private final AtomicLong reviewQueueRequestSeq = new AtomicLong();
     private final AtomicLong intelligenceRequestSeq = new AtomicLong();
-    private boolean sessionExpired;
+    private volatile boolean sessionExpired;
     private UserSummary currentUser;
     private TabPane tabs;
 
@@ -342,7 +344,7 @@ public class UniFlowDesktopApp extends Application {
         );
         root.setCenter(tabs);
 
-        Scene scene = new Scene(root, 1280, 800);
+        Scene scene = new Scene(root, 1280, 720);
         scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/app.css")).toExternalForm());
         primaryStage.setScene(scene);
 
@@ -868,9 +870,18 @@ public class UniFlowDesktopApp extends Application {
                 setText(empty || item == null ? "" : item.title());
             }
         });
+        teacherProjectFilter.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.title());
+            }
+        });
         teacherProjectFilter.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
+                        submissionDetailBox.getChildren().clear();
+                        updateReviewButtons(null);
                         loadTeacherOverview(newValue.id());
                         loadReviewQueue(newValue.id());
                     }
@@ -953,6 +964,13 @@ public class UniFlowDesktopApp extends Application {
                 setText(empty || item == null ? "" : item.title());
             }
         });
+        intelligenceProjectFilter.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.title());
+            }
+        });
         intelligenceProjectFilter.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -967,6 +985,21 @@ public class UniFlowDesktopApp extends Application {
         groupName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().groupName()));
         TableColumn<HeatmapRowResponse, String> health = new TableColumn<>("Health");
         health.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().healthSeverity()));
+        health.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item);
+                getStyleClass().removeAll("heatmap-cell-ok", "heatmap-cell-watch", "heatmap-cell-alert");
+                if (!empty && item != null) {
+                    getStyleClass().add(switch (item) {
+                        case "OK" -> "heatmap-cell-ok";
+                        case "WATCH", "AT_RISK" -> "heatmap-cell-watch";
+                        default -> "heatmap-cell-alert";
+                    });
+                }
+            }
+        });
         TableColumn<HeatmapRowResponse, String> risk = new TableColumn<>("Risk");
         risk.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().riskStatus()));
         heatmapTable.getColumns().addAll(groupName, health, risk);
@@ -1041,7 +1074,11 @@ public class UniFlowDesktopApp extends Application {
                     intelligenceSummary.setText(heatmap.groups().size() + " groups · "
                             + heatmap.milestones().size() + " milestones");
                 },
-                error -> intelligenceSummary.setText("Could not load heatmap: " + error));
+                error -> {
+                    if (requestId == intelligenceRequestSeq.get()) {
+                        intelligenceSummary.setText("Could not load heatmap: " + error);
+                    }
+                });
     }
 
     private void updateHeatmapColumns(List<String> milestones) {
@@ -1097,35 +1134,53 @@ public class UniFlowDesktopApp extends Application {
                             + ", peer " + formatNumber(intelligence.contribution().weights().peerReview())
                             + ", teacher " + formatNumber(intelligence.contribution().weights().teacherEvaluation()));
                 },
-                error -> intelligenceSummary.setText("Could not load group intelligence: " + error));
+                error -> {
+                    if (requestId == intelligenceRequestSeq.get()) {
+                        intelligenceSummary.setText("Could not load group intelligence: " + error);
+                    }
+                });
     }
 
     private void loadTeacherOverview(UUID projectId) {
+        long requestId = overviewRequestSeq.incrementAndGet();
         teacherSummary.setText("Loading class overview...");
         sendAsync(() -> authRequest("/api/v1/projects/" + projectId + "/class-overview").GET().build(),
                 new TypeReference<ClassOverviewResponse>() {
                 },
                 overview -> {
+                    if (requestId != overviewRequestSeq.get()) {
+                        return;
+                    }
                     teacherGroupTable.setItems(FXCollections.observableArrayList(overview.groups()));
                     long atRisk = overview.atRisk().size();
                     long inactive = overview.inactiveStudents().size();
                     teacherSummary.setText(overview.groups().size() + " groups · " + atRisk
                             + " at risk · " + inactive + " inactive students");
                 },
-                error -> teacherSummary.setText("Could not load class overview"));
+                error -> {
+                    if (requestId == overviewRequestSeq.get()) {
+                        teacherSummary.setText("Could not load class overview");
+                    }
+                });
     }
 
     private void loadReviewQueue(UUID projectId) {
+        long requestId = reviewQueueRequestSeq.incrementAndGet();
         sendAsync(() -> authRequest("/api/v1/projects/" + projectId + "/submissions").GET().build(),
                 new TypeReference<List<SubmissionQueueItem>>() {
                 },
                 queue -> {
+                    if (requestId != reviewQueueRequestSeq.get()) {
+                        return;
+                    }
                     reviewQueueTable.setItems(FXCollections.observableArrayList(queue));
-                    submissionRequestSeq.incrementAndGet();
-                    submissionDetailBox.getChildren().clear();
                     updateReviewButtons(null);
                 },
-                this::showError);
+                error -> {
+                    if (requestId == reviewQueueRequestSeq.get()) {
+                        showError(error);
+                    }
+                });
     }
 
     private void loadSubmissionDetail(UUID submissionId) {
@@ -1173,7 +1228,9 @@ public class UniFlowDesktopApp extends Application {
                 .contains(item.status());
         approveButton.setDisable(!reviewable);
         requestChangesButton.setDisable(!reviewable);
-        underReviewButton.setDisable(!reviewable);
+        boolean canMarkUnderReview = item != null && java.util.List.of("SUBMITTED", "RESUBMITTED")
+                .contains(item.status());
+        underReviewButton.setDisable(!canMarkUnderReview);
     }
 
     private void downloadVersion(UUID submissionId, int versionNo, String fileName) {
@@ -1193,17 +1250,17 @@ public class UniFlowDesktopApp extends Application {
                     }
                     return response.body();
                 })
-                .whenComplete((bytes, error) -> Platform.runLater(() -> {
+                .whenComplete((bytes, error) -> {
                     if (error != null) {
-                        showError(describe(error));
+                        Platform.runLater(() -> showError(describe(error)));
                         return;
                     }
                     try {
                         Files.write(file.toPath(), bytes);
                     } catch (IOException exception) {
-                        showError("Could not save file: " + exception.getMessage());
+                        Platform.runLater(() -> showError("Could not save file: " + exception.getMessage()));
                     }
-                }));
+                });
     }
 
     private void reviewSelected(String decision) {
@@ -1931,21 +1988,18 @@ public class UniFlowDesktopApp extends Application {
         if ((currentTokens == null && !expired) || !errorShowing.compareAndSet(false, true)) {
             return;
         }
-        if (expired) {
-            sessionExpired = false;
-            errorShowing.set(false);
-            showError("Session expired. Please log in again.");
-            showLoginView();
-            return;
-        }
         try {
             Alert alert = new Alert(Alert.AlertType.ERROR);
             alert.setTitle("UniFlow");
-            alert.setHeaderText("Request failed");
-            alert.setContentText(message);
+            alert.setHeaderText(expired ? "Session expired" : "Request failed");
+            alert.setContentText(expired ? "Please log in again." : message);
             alert.showAndWait();
         } finally {
+            sessionExpired = false;
             errorShowing.set(false);
+        }
+        if (expired) {
+            showLoginView();
         }
     }
 

@@ -35,6 +35,17 @@ class ProgressCalculatorTest {
     }
 
     @Test
+    void reproducesTheEightyPercentProgressExample() {
+        List<Task> tasks = List.of(
+                task("Done A", "20", TaskStatus.COMPLETED, 100),
+                task("Done B", "40", TaskStatus.COMPLETED, 100),
+                task("Done C", "20", TaskStatus.COMPLETED, 100),
+                task("Open D", "20", TaskStatus.PENDING, 0));
+
+        assertThat(calculator.calculate(tasks).studentProgress()).isEqualByComparingTo("0.80");
+    }
+
+    @Test
     void submittedAndApprovedLevelsCountOnlyFinalStates() {
         List<Task> tasks = List.of(
                 task("A", "50", TaskStatus.APPROVED, 100),

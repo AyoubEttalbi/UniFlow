@@ -27,6 +27,7 @@ public class GroupIntelligenceController {
     }
 
     @GetMapping("/groups/{groupId}/intelligence")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public GroupIntelligenceResponse intelligence(
             @AuthenticationPrincipal SecurityPrincipal principal,
             @PathVariable UUID groupId
@@ -35,6 +36,7 @@ public class GroupIntelligenceController {
     }
 
     @GetMapping("/groups/{groupId}/contribution")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public ContributionResponse contribution(
             @AuthenticationPrincipal SecurityPrincipal principal,
             @PathVariable UUID groupId
@@ -43,6 +45,7 @@ public class GroupIntelligenceController {
     }
 
     @GetMapping("/groups/{groupId}/health")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public GroupHealthResponse health(
             @AuthenticationPrincipal SecurityPrincipal principal,
             @PathVariable UUID groupId
@@ -51,6 +54,7 @@ public class GroupIntelligenceController {
     }
 
     @GetMapping("/groups/{groupId}/risk")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public GroupRiskResponse risk(
             @AuthenticationPrincipal SecurityPrincipal principal,
             @PathVariable UUID groupId

@@ -86,6 +86,32 @@ class RiskPredictorTest {
         assertThat(fresh.status()).isEqualTo("ON_TRACK");
     }
 
+    @Test
+    void zeroVelocityFallsBackToAtRiskForOldGroupWithNoRecentActivity() {
+        RiskPredictor.Result result = new RiskPredictor().predict(
+                UUID.randomUUID(),
+                List.of(task(TaskStatus.IN_PROGRESS, BigDecimal.ONE, null)),
+                NOW, NOW.plus(20, ChronoUnit.DAYS), NOW.minus(30, ChronoUnit.DAYS),
+                NOW.minus(10, ChronoUnit.DAYS));
+
+        assertThat(result.status()).isEqualTo("AT_RISK");
+        assertThat(result.projectedFinish()).isNull();
+    }
+
+    @Test
+    void nullDeadlineStillProducesAProjection() {
+        RiskPredictor.Result result = new RiskPredictor().predict(
+                UUID.randomUUID(),
+                List.of(
+                        task(TaskStatus.APPROVED, BigDecimal.TEN, NOW.minus(1, ChronoUnit.DAYS)),
+                        task(TaskStatus.IN_PROGRESS, BigDecimal.TEN, null)),
+                NOW, null, NOW.minus(20, ChronoUnit.DAYS), NOW);
+
+        assertThat(result.status()).isEqualTo("ON_TRACK");
+        assertThat(result.deadline()).isNull();
+        assertThat(result.projectedFinish()).isAfter(NOW);
+    }
+
     private TaskAnalysisInput task(TaskStatus status, BigDecimal hours, Instant approvedAt) {
         return new TaskAnalysisInput(UUID.randomUUID(), null, status, hours, BigDecimal.ONE,
                 NOW.plus(20, ChronoUnit.DAYS), approvedAt, null, false);

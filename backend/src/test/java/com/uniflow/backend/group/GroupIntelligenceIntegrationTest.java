@@ -2,8 +2,10 @@ package com.uniflow.backend.group;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.uniflow.backend.group.domain.ActivityLog;
 import com.uniflow.backend.group.domain.ProjectGroup;
 import com.uniflow.backend.group.domain.Task;
+import com.uniflow.backend.group.infrastructure.ActivityLogRepository;
 import com.uniflow.backend.group.infrastructure.ProjectGroupRepository;
 import com.uniflow.backend.group.infrastructure.TaskRepository;
 import com.uniflow.backend.identity.domain.User;
@@ -92,6 +94,9 @@ class GroupIntelligenceIntegrationTest {
     TaskRepository taskRepository;
 
     @Autowired
+    ActivityLogRepository activityLogRepository;
+
+    @Autowired
     EntityManagerFactory entityManagerFactory;
 
     private UUID schoolId;
@@ -161,7 +166,7 @@ class GroupIntelligenceIntegrationTest {
                         .header("Authorization", bearer(teacherToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new MemberEvaluationRequest(
-                                memberA, new BigDecimal("18"), new BigDecimal("20"), "Strong contributor"))))
+                                memberA, new BigDecimal("20"), new BigDecimal("20"), "Strong contributor"))))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/groups/{groupId}/member-evaluations", group.id())
                         .header("Authorization", bearer(teacherToken))
@@ -170,14 +175,27 @@ class GroupIntelligenceIntegrationTest {
                                 memberB, new BigDecimal("10"), new BigDecimal("20"), "Needs more"))))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/v1/groups/{groupId}/intelligence", group.id())
+        activityLogRepository.save(new ActivityLog(schoolId, group.id(), studentA.getId(),
+                "TEST_ACTIVITY", "TASK", null, null, Instant.now()));
+        activityLogRepository.save(new ActivityLog(schoolId, group.id(), studentB.getId(),
+                "TEST_ACTIVITY", "TASK", null, null, Instant.now()));
+
+        String intelligenceJson = mockMvc.perform(get("/api/v1/groups/{groupId}/intelligence", group.id())
                         .header("Authorization", bearer(teacherToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.contribution.members.length()").value(2))
                 .andExpect(jsonPath("$.contribution.activeComponents.length()").value(4))
                 .andExpect(jsonPath("$.health.severity").value("ALERT"))
                 .andExpect(jsonPath("$.risk.status").value("BEHIND"))
-                .andExpect(jsonPath("$.risk.daysLate").value(org.hamcrest.Matchers.greaterThanOrEqualTo(7)));
+                .andExpect(jsonPath("$.risk.daysLate").value(org.hamcrest.Matchers.greaterThanOrEqualTo(7)))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode intelligence = objectMapper.readTree(intelligenceJson);
+        assertThat(intelligence.path("health").path("flags").toString())
+                .doesNotContain("INACTIVE_MEMBER");
+        assertThat(intelligence.path("contribution").path("members").get(0)
+                .path("teacherEvaluationShare").decimalValue()).isEqualByComparingTo("0.6667");
+        assertThat(intelligence.path("contribution").path("members").get(0)
+                .path("memberId").isMissingNode()).isTrue();
 
         mockMvc.perform(get("/api/v1/projects/{activityId}/heatmap", projectId)
                         .header("Authorization", bearer(teacherToken)))
@@ -190,7 +208,7 @@ class GroupIntelligenceIntegrationTest {
 
         mockMvc.perform(get("/api/v1/groups/{groupId}/intelligence", group.id())
                         .header("Authorization", bearer(studentBToken)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/projects/{activityId}/heatmap", projectId)
                         .header("Authorization", bearer(studentAToken)))
                 .andExpect(status().isForbidden());
@@ -230,6 +248,7 @@ class GroupIntelligenceIntegrationTest {
                                 .header("Authorization", bearer(studentAToken)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(studentView.get(0).get("reviewerMemberId").isNull()).isTrue();
+        assertThat(studentView.get(0).get("revieweeMemberId").isNull()).isTrue();
         assertThat(studentView.get(0).get("reviewerLabel").asText()).isEqualTo("Member B");
         assertThat(studentView.get(0).get("revieweeLabel").asText()).isEqualTo("Member A");
 
@@ -238,6 +257,7 @@ class GroupIntelligenceIntegrationTest {
                                 .header("Authorization", bearer(teacherToken)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(teacherView.get(0).get("reviewerMemberId").asText()).isEqualTo(memberB.toString());
+        assertThat(teacherView.get(0).get("revieweeMemberId").asText()).isEqualTo(memberA.toString());
     }
 
     @Test
