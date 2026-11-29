@@ -151,7 +151,7 @@ This is a pragmatic layered-per-domain structure, not a pure hexagonal architect
 4. `analytics` is read-only and may use dedicated projections or native queries; it never writes to other domains.
 5. `exam` reads material content through a `MaterialContentPort` exposed by `resource`, not through `resource` repositories.
 6. No circular dependencies. If two domains need each other, extract the shared concept or use an event.
-7. These rules are enforced by ArchUnit tests in CI.
+7. These rules are enforced by ArchUnit tests in CI. `bootstrap` is a deliberate privileged exception for one-time demo seeding; production data must still use domain services.
 
 Dependency direction:
 

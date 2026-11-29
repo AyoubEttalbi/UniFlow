@@ -8,7 +8,7 @@ Academic work is split across modules, chats and file stores. Students need a ra
 
 ## Slide 2 — Product
 
-Student workspace, group intelligence, teacher workspace, Exam Coach, notifications. Show the desktop screenshot from the Dashboard tab.
+Student workspace, group intelligence, teacher workspace, Exam Coach, notifications. Show the live Dashboard tab from the desktop client.
 
 ## Slide 3 — Architecture
 
@@ -43,6 +43,8 @@ JavaFX → REST/WebSocket → Spring Boot modular monolith → PostgreSQL + loca
 com.uniflow
 ├── backend
 │   ├── bootstrap       default and demo seeding
+│   ├── api             REST controllers
+│   ├── config          security, WebSocket, scheduling, rate limits
 │   ├── identity        users, roles, JWT
 │   ├── academic        schools → years → semesters → modules
 │   ├── activity        planner, workload, scheduler, calendar
@@ -52,7 +54,7 @@ com.uniflow
 │   ├── resource        PDF materials and chunks
 │   ├── exam            quizzes, mastery, review cards, readiness
 │   ├── audit           append-only security log
-│   └── common          events, ports, storage, security
+│   └── common          events, ports, storage, security, errors
 ├── shared              DTO records
 └── desktop             JavaFX client
 ```

@@ -6,5 +6,6 @@ target/
 .env
 .AGENT.md
 uploads/
+backups/
 *.log
 .DS_Store
