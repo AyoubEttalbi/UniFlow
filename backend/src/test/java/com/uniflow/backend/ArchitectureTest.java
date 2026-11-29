@@ -72,6 +72,18 @@ class ArchitectureTest {
     }
 
     @Test
+    void examAndResourceMustNotDependOnDomainInternalsOfOtherDomains() {
+        noClasses()
+                .that().resideInAnyPackage("com.uniflow.backend.exam..", "com.uniflow.backend.resource..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.academic.infrastructure..",
+                        "com.uniflow.backend.academic.domain..",
+                        "com.uniflow.backend.identity.infrastructure..",
+                        "com.uniflow.backend.identity.domain..")
+                .check(CLASSES);
+    }
+
+    @Test
     void groupMustNotDependOnActivityInfrastructureOrDomain() {
         noClasses()
                 .that().resideInAPackage("com.uniflow.backend.group..")

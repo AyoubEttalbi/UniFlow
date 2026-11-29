@@ -26,6 +26,9 @@ class MaterialChunkerTest {
         assertThat(chunks.stream().map(MaterialChunker.Chunk::pageNumber).distinct())
                 .containsExactly(1, 2);
         assertThat(chunks.get(1).content()).contains("Multithreading");
+        String firstChunk = chunks.get(0).content();
+        assertThat(chunks.get(1).content())
+                .contains(firstChunk.substring(firstChunk.length() - 80));
         assertThat(chunks.stream().filter(chunk -> chunk.pageNumber() == 1)
                 .allMatch(chunk -> !chunk.content().contains("Database indexing"))).isTrue();
         assertThat(chunks.stream().filter(chunk -> chunk.pageNumber() == 2)

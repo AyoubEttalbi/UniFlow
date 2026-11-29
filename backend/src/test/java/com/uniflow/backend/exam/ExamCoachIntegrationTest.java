@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.uniflow.backend.exam.infrastructure.ConceptMasteryRepository;
 import com.uniflow.backend.exam.infrastructure.QuestionRepository;
 import com.uniflow.backend.exam.infrastructure.ReviewCardRepository;
+import com.uniflow.backend.academic.domain.School;
+import com.uniflow.backend.academic.infrastructure.SchoolRepository;
 import com.uniflow.backend.identity.domain.User;
 import com.uniflow.backend.identity.infrastructure.RoleRepository;
 import com.uniflow.backend.identity.infrastructure.UserRepository;
@@ -78,6 +80,9 @@ class ExamCoachIntegrationTest {
     UserRepository userRepository;
 
     @Autowired
+    SchoolRepository schoolRepository;
+
+    @Autowired
     RoleRepository roleRepository;
 
     @Autowired
@@ -105,6 +110,9 @@ class ExamCoachIntegrationTest {
     private String otherTeacherToken;
     private User student;
     private String studentToken;
+    private User studentB;
+    private String studentBToken;
+    private String otherSchoolAdminToken;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -116,6 +124,9 @@ class ExamCoachIntegrationTest {
         otherTeacherToken = login(otherTeacher.getEmail(), TEST_PASSWORD);
         student = ensureUser("exam.student@uniflow.edu", "STUDENT", "Exam", "Student");
         studentToken = login(student.getEmail(), TEST_PASSWORD);
+        studentB = ensureUser("exam.student.b@uniflow.edu", "STUDENT", "Exam", "StudentB");
+        studentBToken = login(studentB.getEmail(), TEST_PASSWORD);
+        otherSchoolAdminToken = createOtherSchoolAdmin();
     }
 
     @Test
@@ -136,7 +147,13 @@ class ExamCoachIntegrationTest {
                 uploaded.getResponse().getContentAsString()).get("id").asText());
         UUID versionId = versionRepository.findFirstByMaterialIdOrderByVersionNoDesc(materialId)
                 .orElseThrow().getId();
-        assertThat(chunkRepository.findAllByMaterialVersionIdOrderByOrdinalAsc(versionId)).hasSizeGreaterThan(1);
+        var chunks = chunkRepository.findAllByMaterialVersionIdOrderByOrdinalAsc(versionId);
+        assertThat(chunks).hasSizeGreaterThan(1);
+        assertThat(chunks.stream().map(chunk -> chunk.getPageNumber()).distinct()).containsExactly(1, 2);
+        assertThat(chunks.stream().filter(chunk -> chunk.getPageNumber() == 1)
+                .allMatch(chunk -> chunk.getContent().contains("Multithreading"))).isTrue();
+        assertThat(chunks.stream().filter(chunk -> chunk.getPageNumber() == 2)
+                .allMatch(chunk -> chunk.getContent().contains("indexing"))).isTrue();
 
         mockMvc.perform(get("/api/v1/modules/{moduleId}/materials", moduleId)
                         .header("Authorization", bearer(studentToken)))
@@ -164,6 +181,12 @@ class ExamCoachIntegrationTest {
         AttemptResponse attempt = objectMapper.readValue(
                 attemptResult.getResponse().getContentAsString(), AttemptResponse.class);
         assertThat(attempt.questions()).hasSize(8);
+
+        mockMvc.perform(post("/api/v1/attempts/{attemptId}/answers", attempt.id())
+                        .header("Authorization", bearer(studentBToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[]"))
+                .andExpect(status().isNotFound());
 
         List<AnswerRequest> answers = new ArrayList<>();
         var questions = questionRepository.findAllByQuizIdOrderByPositionAsc(quizId);
@@ -243,6 +266,10 @@ class ExamCoachIntegrationTest {
                         .file(pdf).param("title", "Nope")
                         .header("Authorization", bearer(studentToken)))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(multipart("/api/v1/modules/{moduleId}/materials", moduleId)
+                        .file(pdf).param("title", "Nope")
+                        .header("Authorization", bearer(otherSchoolAdminToken)))
+                .andExpect(status().isNotFound());
 
         mockMvc.perform(multipart("/api/v1/modules/{moduleId}/materials", moduleId)
                         .file(pdf).param("title", "Allowed")
@@ -277,13 +304,16 @@ class ExamCoachIntegrationTest {
                     stream.beginText();
                     stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 11);
                     stream.newLineAtOffset(40, 760);
-                    String[] lines = {
+                    String[] lines = page == 1 ? new String[]{
                             "Multithreading executes threads concurrently and improves throughput.",
                             "Deadlocks block threads permanently when locks are badly ordered.",
+                            "Threads and synchronization are core concepts of this course.",
+                            "Revision of concurrency is required for the exam."
+                    } : new String[]{
                             "Database indexing accelerates queries on large tables.",
                             "Indexing consumes additional storage and slows writes.",
-                            "Threads and indexing are core concepts of this course.",
-                            "Revision of these concepts is required for the exam."
+                            "Query planning and indexes are core database concepts.",
+                            "Revision of indexing is required for the exam."
                     };
                     for (String line : lines) {
                         stream.showText(line);
@@ -295,6 +325,17 @@ class ExamCoachIntegrationTest {
             document.save(out);
         }
         return new MockMultipartFile("file", "notes.pdf", "application/pdf", out.toByteArray());
+    }
+
+    private String createOtherSchoolAdmin() throws Exception {
+        School school = schoolRepository.save(new School(
+                "OTHER-" + UUID.randomUUID().toString().substring(0, 8), "Other School", "UTC"));
+        User admin = new User(school.getId(),
+                "other-exam-admin-" + UUID.randomUUID().toString().substring(0, 8) + "@uniflow.edu",
+                passwordEncoder.encode(TEST_PASSWORD), "Other", "Admin");
+        admin.addRole(roleRepository.findByCode("ADMIN").orElseThrow());
+        User saved = userRepository.save(admin);
+        return login(saved.getEmail(), TEST_PASSWORD);
     }
 
     private UUID createStructure() throws Exception {
@@ -326,11 +367,13 @@ class ExamCoachIntegrationTest {
         UUID moduleId = UUID.fromString(objectMapper.readTree(
                 moduleResult.getResponse().getContentAsString()).get("id").asText());
 
-        mockMvc.perform(post("/api/v1/modules/{moduleId}/enrollments", moduleId)
-                        .header("Authorization", bearer(teacherToken))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new EnrollStudentRequest(student.getId()))))
-                .andExpect(status().isOk());
+        for (User enrolled : List.of(student, studentB)) {
+            mockMvc.perform(post("/api/v1/modules/{moduleId}/enrollments", moduleId)
+                            .header("Authorization", bearer(teacherToken))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new EnrollStudentRequest(enrolled.getId()))))
+                    .andExpect(status().isOk());
+        }
         return moduleId;
     }
 

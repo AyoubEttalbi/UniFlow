@@ -170,13 +170,17 @@ public class QuizService {
     @Transactional
     public AttemptResultResponse submitAttempt(SecurityPrincipal principal, UUID attemptId,
                                                List<AnswerRequest> answers) {
-        QuizAttempt attempt = attemptRepository.findFirstByIdAndStudentId(attemptId, principal.userId())
+        QuizAttempt attempt = attemptRepository.findByIdAndStudentIdForUpdate(attemptId, principal.userId())
                 .orElseThrow(() -> ApiException.notFound("ATTEMPT_NOT_FOUND", "Attempt not found"));
         if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
             throw ApiException.conflict("ATTEMPT_ALREADY_SUBMITTED", "This attempt has already been submitted");
         }
         Quiz quiz = quizRepository.findById(attempt.getQuizId())
                 .orElseThrow(() -> ApiException.notFound("QUIZ_NOT_FOUND", "Quiz not found"));
+        if (quiz.getStatus() != QuizStatus.PUBLISHED) {
+            throw ApiException.badRequest("QUIZ_NOT_AVAILABLE", "Only published quizzes can be submitted");
+        }
+        requireStudent(principal, quiz.getModuleId());
         List<Question> questions = questionRepository.findAllByQuizIdOrderByPositionAsc(quiz.getId());
         Map<UUID, Question> byId = questions.stream()
                 .collect(Collectors.toMap(Question::getId, question -> question));
@@ -186,16 +190,29 @@ public class QuizService {
             if (answer.questionId() == null || !byId.containsKey(answer.questionId())) {
                 throw ApiException.badRequest("INVALID_QUESTION", "Answer refers to a question outside this quiz");
             }
-            if (responses.put(answer.questionId(), answer.response()) != null) {
+            if (responses.containsKey(answer.questionId())) {
                 throw ApiException.badRequest("DUPLICATE_ANSWER", "Each question can be answered once");
             }
+            responses.put(answer.questionId(), answer.response());
         }
 
         Instant now = clock.instant();
         BigDecimal score = BigDecimal.ZERO;
         BigDecimal maxScore = BigDecimal.ZERO;
         List<AnswerResultResponse> results = new ArrayList<>();
+        List<Answer> answersToSave = new ArrayList<>();
+        List<ConceptMastery> masteriesToSave = new ArrayList<>();
+        List<ReviewCard> cardsToSave = new ArrayList<>();
+        Map<String, ConceptMastery> masteryByConcept = masteryRepository
+                .findAllByStudentIdAndModuleIdAndConceptIn(principal.userId(), quiz.getModuleId(),
+                        questions.stream().map(Question::getConcept).distinct().toList())
+                .stream().collect(Collectors.toMap(ConceptMastery::getConcept, mastery -> mastery, (a, b) -> a));
+        Map<UUID, ReviewCard> cardByQuestion = reviewCardRepository
+                .findAllByStudentIdAndSourceTypeAndSourceIdIn(principal.userId(), ReviewSourceType.QUESTION,
+                        questions.stream().map(Question::getId).toList())
+                .stream().collect(Collectors.toMap(ReviewCard::getSourceId, card -> card, (a, b) -> a));
         AnswerGrader grader = new AnswerGrader();
+        Sm2Scheduler scheduler = new Sm2Scheduler();
         for (Question question : questions) {
             String expected = readString(question.getCorrectAnswer());
             String response = responses.get(question.getId());
@@ -203,15 +220,35 @@ public class QuizService {
             BigDecimal awarded = correct ? question.getPoints() : BigDecimal.ZERO;
             score = score.add(awarded);
             maxScore = maxScore.add(question.getPoints());
-            answerRepository.save(new Answer(
+            answersToSave.add(new Answer(
                     attemptId, question.getId(), toJson(response), correct, awarded,
                     question.getExplanation(), now));
-            recordMastery(principal, quiz, question, correct, now);
-            scheduleReview(principal, quiz, question, correct, now);
+            ConceptMastery mastery = masteryByConcept.get(question.getConcept());
+            if (mastery == null) {
+                mastery = new ConceptMastery(principal.userId(), quiz.getModuleId(), question.getConcept());
+                masteryByConcept.put(question.getConcept(), mastery);
+            }
+            mastery.recordResult(correct, now);
+            masteriesToSave.add(mastery);
+
+            ReviewCard card = cardByQuestion.get(question.getId());
+            if (card == null) {
+                card = new ReviewCard(principal.userId(), quiz.getModuleId(), ReviewSourceType.QUESTION,
+                        question.getId(), question.getConcept(), now, now);
+                cardByQuestion.put(question.getId(), card);
+            }
+            Sm2Scheduler.Result scheduled = scheduler.review(card.getEaseFactor(), card.getIntervalDays(),
+                    card.getRepetitions(), card.getLapses(), correct ? 5 : 2, now);
+            card.apply(scheduled.easeFactor(), scheduled.intervalDays(), scheduled.repetitions(),
+                    scheduled.lapses(), scheduled.dueAt(), scheduled.lastReviewedAt());
+            cardsToSave.add(card);
             results.add(new AnswerResultResponse(
                     question.getId(), correct, awarded, question.getExplanation(),
                     question.getSourcePage(), question.getConcept()));
         }
+        answerRepository.saveAll(answersToSave);
+        masteryRepository.saveAll(masteriesToSave);
+        reviewCardRepository.saveAll(cardsToSave);
         attempt.submit(score, maxScore, now);
         attemptRepository.saveAndFlush(attempt);
         int minutes = (int) Math.max(1, Math.min(120, Duration.between(attempt.getStartedAt(), now).toMinutes()));
@@ -252,32 +289,6 @@ public class QuizService {
                 .map(mastery -> new WeakTopicResponse(
                         mastery.getConcept(), mastery.getMastery(), mastery.getAttempts()))
                 .toList();
-    }
-
-    private void recordMastery(SecurityPrincipal principal, Quiz quiz, Question question,
-                               boolean correct, Instant now) {
-        ConceptMastery mastery = masteryRepository
-                .findByStudentIdAndModuleIdAndConcept(principal.userId(), quiz.getModuleId(), question.getConcept())
-                .orElseGet(() -> new ConceptMastery(
-                        principal.userId(), quiz.getModuleId(), question.getConcept()));
-        mastery.recordResult(correct, now);
-        masteryRepository.save(mastery);
-    }
-
-    private void scheduleReview(SecurityPrincipal principal, Quiz quiz, Question question,
-                                boolean correct, Instant now) {
-        ReviewCard card = reviewCardRepository
-                .findByStudentIdAndSourceTypeAndSourceId(
-                        principal.userId(), ReviewSourceType.QUESTION, question.getId())
-                .orElseGet(() -> new ReviewCard(
-                        principal.userId(), quiz.getModuleId(), ReviewSourceType.QUESTION, question.getId(),
-                        question.getConcept(), now, now));
-        Sm2Scheduler.Result result = new Sm2Scheduler().review(
-                card.getEaseFactor(), card.getIntervalDays(), card.getRepetitions(), card.getLapses(),
-                correct ? 5 : 2, now);
-        card.apply(result.easeFactor(), result.intervalDays(), result.repetitions(),
-                result.lapses(), result.dueAt(), result.lastReviewedAt());
-        reviewCardRepository.save(card);
     }
 
     private void requireManager(SecurityPrincipal principal, UUID moduleId) {

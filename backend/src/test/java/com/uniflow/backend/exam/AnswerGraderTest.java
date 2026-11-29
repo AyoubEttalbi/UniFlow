@@ -20,6 +20,8 @@ class AnswerGraderTest {
     void gradesTrueFalse() {
         assertThat(grader.isCorrect(QuestionType.TRUE_FALSE, "true", "TRUE")).isTrue();
         assertThat(grader.isCorrect(QuestionType.TRUE_FALSE, "false", "true")).isFalse();
+        assertThat(grader.isCorrect(QuestionType.TRUE_FALSE, "false", "wrong answer")).isFalse();
+        assertThat(grader.isCorrect(QuestionType.TRUE_FALSE, "false", "no")).isTrue();
     }
 
     @Test

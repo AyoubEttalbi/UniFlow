@@ -13,12 +13,17 @@ import java.util.List;
 @Component
 public class PdfTextExtractor {
 
+    private static final int MAX_PAGES = 200;
+
     public List<PageText> extract(byte[] content) {
         if (content == null || content.length == 0 || !startsWithPdfHeader(content)) {
             throw new IllegalArgumentException("PDF content is required");
         }
         List<PageText> pages = new ArrayList<>();
         try (PDDocument document = Loader.loadPDF(content)) {
+            if (document.getNumberOfPages() > MAX_PAGES) {
+                throw new IllegalArgumentException("PDF has too many pages");
+            }
             PDFTextStripper stripper = new PDFTextStripper();
             for (int page = 1; page <= document.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);

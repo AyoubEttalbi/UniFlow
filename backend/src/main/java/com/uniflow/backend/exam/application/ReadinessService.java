@@ -78,7 +78,7 @@ public class ReadinessService {
         BigDecimal topicCoverage = topicCoverage(mastery);
         BigDecimal recency = recency(principal.userId(), moduleId, attempts, mastery, now);
         BigDecimal exerciseCompletion = exerciseCompletion(principal.userId(), moduleId);
-        BigDecimal revisionActivity = revisionActivity(principal.userId(), now);
+        BigDecimal revisionActivity = revisionActivity(principal.userId(), moduleId, now);
         BigDecimal score = calculator.calculate(quizPerformance, topicCoverage, recency,
                 exerciseCompletion, revisionActivity);
         List<String> weakTopics = mastery.stream()
@@ -125,14 +125,17 @@ public class ReadinessService {
                 .findAllByStudentIdAndModuleIdAndStartedAtAfter(studentId, moduleId, now.minus(Duration.ofDays(30)))
                 .stream().map(session -> session.getEndedAt() == null ? session.getStartedAt() : session.getEndedAt())
                 .max(Instant::compareTo);
-        Instant last = lastAttempt.orElse(now);
-        if (lastMastery.isPresent() && lastMastery.get().isAfter(last)) {
-            last = lastMastery.get();
+        Optional<Instant> latest = lastAttempt;
+        if (lastMastery.isPresent() && (latest.isEmpty() || lastMastery.get().isAfter(latest.get()))) {
+            latest = lastMastery;
         }
-        if (lastStudy.isPresent() && lastStudy.get().isAfter(last)) {
-            last = lastStudy.get();
+        if (lastStudy.isPresent() && (latest.isEmpty() || lastStudy.get().isAfter(latest.get()))) {
+            latest = lastStudy;
         }
-        long days = Math.max(0, Duration.between(last, now).toDays());
+        if (latest.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        long days = Math.max(0, Duration.between(latest.get(), now).toDays());
         double decayed = 100 * Math.exp(-days / 14.0);
         return BigDecimal.valueOf(decayed).setScale(2, RoundingMode.HALF_UP);
     }
@@ -147,9 +150,10 @@ public class ReadinessService {
                 .divide(BigDecimal.valueOf(results.size()), 2, RoundingMode.HALF_UP);
     }
 
-    private BigDecimal revisionActivity(UUID studentId, Instant now) {
+    private BigDecimal revisionActivity(UUID studentId, UUID moduleId, Instant now) {
         int reviews = reviewCardRepository
-                .findAllByStudentIdAndLastReviewedAtAfter(studentId, now.minus(Duration.ofDays(7)))
+                .findAllByStudentIdAndModuleIdAndLastReviewedAtAfter(
+                        studentId, moduleId, now.minus(Duration.ofDays(7)))
                 .size();
         return BigDecimal.valueOf(Math.min(reviews, REVISION_TARGET))
                 .multiply(BigDecimal.valueOf(100))

@@ -18,8 +18,20 @@ public final class AnswerGrader {
         String answer = normalize(expected);
         return switch (type) {
             case MCQ, SHORT_ANSWER -> actual.equals(answer);
-            case TRUE_FALSE -> Boolean.parseBoolean(actual) == Boolean.parseBoolean(answer);
+            case TRUE_FALSE -> {
+                Boolean expectedBool = parseBoolean(answer);
+                Boolean actualBool = parseBoolean(actual);
+                yield expectedBool != null && expectedBool.equals(actualBool);
+            }
             case EXERCISE -> overlap(answer, actual) >= 0.25;
+        };
+    }
+
+    private Boolean parseBoolean(String value) {
+        return switch (value.toLowerCase(Locale.ROOT)) {
+            case "true", "1", "yes" -> true;
+            case "false", "0", "no" -> false;
+            default -> null;
         };
     }
 

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.uniflow.shared.dto.ActivityResponse;
 import com.uniflow.shared.dto.ApiError;
 import com.uniflow.shared.dto.AnswerRequest;
+import com.uniflow.shared.dto.AnswerResultResponse;
 import com.uniflow.shared.dto.AttemptResponse;
 import com.uniflow.shared.dto.AttemptResultResponse;
 import com.uniflow.shared.dto.CalendarEvent;
@@ -56,8 +57,10 @@ import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.PasswordField;
@@ -84,6 +87,7 @@ import javafx.stage.Stage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.CompletionException;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -141,6 +145,7 @@ public class UniFlowDesktopApp extends Application {
     private final AtomicLong reviewQueueRequestSeq = new AtomicLong();
     private final AtomicLong intelligenceRequestSeq = new AtomicLong();
     private final AtomicLong examRequestSeq = new AtomicLong();
+    private final AtomicLong examVersionRequestSeq = new AtomicLong();
     private volatile boolean sessionExpired;
     private UserSummary currentUser;
     private TabPane tabs;
@@ -199,9 +204,9 @@ public class UniFlowDesktopApp extends Application {
     private TableView<ReviewCardResponse> reviewCardTable;
     private TableView<WeakTopicResponse> weakTopicTable;
     private Label examSummary;
+    private Label examScoreLabel;
     private Label readinessLabel;
     private Label assistantAnswer;
-    private UUID selectedMaterialId;
     private UUID selectedMaterialVersionId;
     private UUID selectedQuizId;
     private UUID selectedCardId;
@@ -1382,7 +1387,6 @@ public class UniFlowDesktopApp extends Application {
         materialTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
-                        selectedMaterialId = newValue.id();
                         loadMaterialVersions(newValue.id());
                     }
                 });
@@ -1442,23 +1446,34 @@ public class UniFlowDesktopApp extends Application {
         Button uploadButton = new Button("Upload PDF");
         uploadButton.getStyleClass().add("primary");
         uploadButton.setOnAction(e -> uploadMaterial());
+        uploadButton.setVisible(hasTeacherRole());
+        uploadButton.setManaged(hasTeacherRole());
         Button generateButton = new Button("Generate quiz");
         generateButton.getStyleClass().add("secondary");
         generateButton.setOnAction(e -> generateQuiz());
-        Button startButton = new Button("Start / answer quiz");
-        startButton.getStyleClass().add("secondary");
-        startButton.setOnAction(e -> startQuiz());
+        generateButton.setVisible(hasTeacherRole());
+        generateButton.setManaged(hasTeacherRole());
+        Button examStartButton = new Button("Start / answer quiz");
+        examStartButton.getStyleClass().add("secondary");
+        examStartButton.setOnAction(e -> startQuiz());
+        examStartButton.setVisible(isStudent());
+        examStartButton.setManaged(isStudent());
         Button askButton = new Button("Ask material");
         askButton.getStyleClass().add("secondary");
         askButton.setOnAction(e -> askMaterial());
+        askButton.setVisible(isStudent());
+        askButton.setManaged(isStudent());
         Button reviewButton = new Button("Review card");
         reviewButton.getStyleClass().add("secondary");
         reviewButton.setOnAction(e -> reviewSelectedCard());
-        HBox actions = new HBox(8, uploadButton, generateButton, startButton, askButton, reviewButton);
+        reviewButton.setVisible(isStudent());
+        reviewButton.setManaged(isStudent());
+        HBox actions = new HBox(8, uploadButton, generateButton, examStartButton, askButton, reviewButton);
 
         examSummary = new Label("Select a module");
         examSummary.getStyleClass().add("details");
         readinessLabel = new Label("Readiness: —");
+        examScoreLabel = new Label("Score: —");
         readinessLabel.getStyleClass().add("metric-value");
         assistantAnswer = new Label("Ask a question grounded in the uploaded material.");
         assistantAnswer.setWrapText(true);
@@ -1471,11 +1486,10 @@ public class UniFlowDesktopApp extends Application {
         reviewLabel.getStyleClass().add("section-title");
         Label weakLabel = new Label("Weak topics");
         weakLabel.getStyleClass().add("section-title");
-        VBox content = new VBox(12, examModuleFilter, actions, readinessLabel, examSummary,
+        VBox content = new VBox(12, examModuleFilter, actions, readinessLabel, examScoreLabel, examSummary,
                 materialsLabel, materialTable, quizzesLabel, quizTable,
                 reviewLabel, reviewCardTable, weakLabel, weakTopicTable, assistantAnswer);
         content.setPadding(new Insets(18));
-        VBox.setVgrow(materialTable, Priority.ALWAYS);
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("scroll-pane");
@@ -1486,12 +1500,22 @@ public class UniFlowDesktopApp extends Application {
 
     private void loadExamData(UUID moduleId) {
         long requestId = examRequestSeq.incrementAndGet();
+        selectedMaterialVersionId = null;
+        selectedQuizId = null;
+        selectedCardId = null;
+        selectedAttemptId = null;
+        currentQuestions.clear();
+        materialTable.getSelectionModel().clearSelection();
+        quizTable.getSelectionModel().clearSelection();
+        reviewCardTable.getSelectionModel().clearSelection();
         examSummary.setText("Loading Exam Coach...");
         loadMaterials(moduleId, requestId);
         loadQuizzes(moduleId, requestId);
-        loadReadiness(moduleId, requestId);
-        loadReviewCards(moduleId, requestId);
-        loadWeakTopics(moduleId, requestId);
+        if (isStudent()) {
+            loadReadiness(moduleId, requestId);
+            loadReviewCards(moduleId, requestId);
+            loadWeakTopics(moduleId, requestId);
+        }
     }
 
     private void loadMaterials(UUID moduleId, long requestId) {
@@ -1508,16 +1532,21 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void loadMaterialVersions(UUID materialId) {
-        long requestId = examRequestSeq.incrementAndGet();
+        long requestId = examVersionRequestSeq.incrementAndGet();
         sendAsync(() -> authRequest("/api/v1/materials/" + materialId + "/versions").GET().build(),
                 new TypeReference<List<MaterialVersionResponse>>() {
                 },
                 versions -> {
-                    if (requestId == examRequestSeq.get() && !versions.isEmpty()) {
-                        selectedMaterialVersionId = versions.get(0).id();
+                    if (requestId != examVersionRequestSeq.get()) {
+                        return;
                     }
+                    selectedMaterialVersionId = versions.isEmpty() ? null : versions.get(0).id();
                 },
-                error -> guardExamError(requestId, "Could not load versions: " + error));
+                error -> {
+                    if (requestId == examVersionRequestSeq.get()) {
+                        guardExamError(examRequestSeq.get(), "Could not load versions: " + error);
+                    }
+                });
     }
 
     private void loadQuizzes(UUID moduleId, long requestId) {
@@ -1539,7 +1568,7 @@ public class UniFlowDesktopApp extends Application {
                 readiness -> {
                     if (requestId == examRequestSeq.get()) {
                         readinessLabel.setText("Readiness: " + formatNumber(readiness.score())
-                                + " (" + readiness.label() + ", estimate)");
+                                + " (" + readiness.label() + (readiness.estimate() ? ", estimate" : "") + ")");
                     }
                 },
                 error -> guardExamError(requestId, "Readiness: " + error));
@@ -1587,24 +1616,25 @@ public class UniFlowDesktopApp extends Application {
         if (file == null) {
             return;
         }
-        byte[] bytes;
-        try {
-            bytes = Files.readAllBytes(file.toPath());
-        } catch (IOException exception) {
-            showError("Could not read the PDF: " + exception.getMessage());
-            return;
-        }
+        UUID moduleId = examModuleFilter.getValue().id();
         long requestId = examRequestSeq.incrementAndGet();
-        sendAsync(() -> buildUploadRequest(examModuleFilter.getValue().id(), file, bytes),
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return Files.readAllBytes(file.toPath());
+            } catch (IOException exception) {
+                throw new CompletionException(exception);
+            }
+        }).thenAccept(bytes -> Platform.runLater(() -> sendAsync(
+                () -> buildUploadRequest(moduleId, file, bytes),
                 new TypeReference<MaterialResponse>() {
                 },
                 material -> {
                     if (requestId == examRequestSeq.get()) {
                         examSummary.setText("Uploaded " + material.title());
-                        loadExamData(examModuleFilter.getValue().id());
+                        loadExamData(moduleId);
                     }
                 },
-                error -> guardExamError(requestId, "Upload failed: " + error));
+                error -> guardExamError(requestId, "Upload failed: " + error))));
     }
 
     private HttpRequest buildUploadRequest(UUID moduleId, File file, byte[] bytes) {
@@ -1619,8 +1649,10 @@ public class UniFlowDesktopApp extends Application {
         } catch (IOException exception) {
             throw new IllegalStateException("Could not build upload request", exception);
         }
-        return authRequest("/api/v1/modules/" + moduleId + "/materials")
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+        return HttpRequest.newBuilder(URI.create(API_BASE + "/api/v1/modules/" + moduleId + "/materials"))
+                .header("Authorization", "Bearer " + currentTokens.accessToken())
+                .setHeader("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .timeout(Duration.ofSeconds(60))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
                 .build();
     }
@@ -1667,26 +1699,57 @@ public class UniFlowDesktopApp extends Application {
                     }
                     selectedAttemptId = attempt.id();
                     currentQuestions = new ArrayList<>(attempt.questions());
-                    TextInputDialog dialog = new TextInputDialog();
-                    dialog.setHeaderText("Enter answers separated by commas");
-                    Optional<String> answers = dialog.showAndWait();
-                    if (answers.isPresent()) {
-                        submitAnswers(answers.get());
-                    }
+                    showAnswerDialog(currentQuestions).ifPresent(this::submitAnswers);
                 },
                 error -> guardExamError(requestId, "Could not start quiz: " + error));
     }
 
-    private void submitAnswers(String rawAnswers) {
+    private Optional<List<AnswerRequest>> showAnswerDialog(List<QuizQuestionResponse> questions) {
+        Dialog<List<AnswerRequest>> dialog = new Dialog<>();
+        dialog.setHeaderText("Answer " + questions.size() + " questions");
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.APPLY);
+        VBox fields = new VBox(8);
+        List<Supplier<String>> answers = new ArrayList<>();
+        for (QuizQuestionResponse question : questions) {
+            Label label = new Label(question.position() + ". " + question.prompt());
+            label.setWrapText(true);
+            if ("MCQ".equals(question.type()) || "TRUE_FALSE".equals(question.type())) {
+                List<String> options = "TRUE_FALSE".equals(question.type())
+                        ? List.of("true", "false")
+                        : question.options();
+                ComboBox<String> choice = new ComboBox<>(FXCollections.observableArrayList(options));
+                choice.setPrefWidth(420);
+                fields.getChildren().addAll(label, choice);
+                answers.add(() -> choice.getValue());
+            } else {
+                TextField input = new TextField();
+                input.setPrefWidth(420);
+                fields.getChildren().addAll(label, input);
+                answers.add(() -> input.getText());
+            }
+        }
+        ScrollPane pane = new ScrollPane(fields);
+        pane.setFitToWidth(true);
+        pane.setPrefHeight(360);
+        dialog.getDialogPane().setContent(pane);
+        dialog.setResultConverter(button -> {
+            if (button != ButtonType.APPLY) {
+                return null;
+            }
+            List<AnswerRequest> result = new ArrayList<>();
+            for (int i = 0; i < questions.size(); i++) {
+                String response = answers.get(i).get();
+                result.add(new AnswerRequest(questions.get(i).id(), response == null ? "" : response.trim()));
+            }
+            return result;
+        });
+        return dialog.showAndWait();
+    }
+
+    private void submitAnswers(List<AnswerRequest> answers) {
         if (selectedAttemptId == null) {
             showError("Start a quiz first.");
             return;
-        }
-        String[] values = rawAnswers.split(",", -1);
-        List<AnswerRequest> answers = new ArrayList<>();
-        for (int i = 0; i < currentQuestions.size(); i++) {
-            String response = i < values.length ? values[i].trim() : "";
-            answers.add(new AnswerRequest(currentQuestions.get(i).id(), response));
         }
         long requestId = examRequestSeq.incrementAndGet();
         sendAsync(() -> authRequest("/api/v1/attempts/" + selectedAttemptId + "/answers")
@@ -1695,8 +1758,10 @@ public class UniFlowDesktopApp extends Application {
                 },
                 result -> {
                     if (requestId == examRequestSeq.get()) {
-                        examSummary.setText("Score " + formatNumber(result.score()) + " / "
-                                + formatNumber(result.maxScore()));
+                        examScoreLabel.setText("Score " + formatNumber(result.score()) + " / "
+                                + formatNumber(result.maxScore()) + " · "
+                                + result.answers().stream().filter(AnswerResultResponse::correct).count()
+                                + " correct");
                         if (examModuleFilter.getValue() != null) {
                             loadExamData(examModuleFilter.getValue().id());
                         }
@@ -1747,6 +1812,10 @@ public class UniFlowDesktopApp extends Application {
             value = Integer.parseInt(quality.get().trim());
         } catch (NumberFormatException exception) {
             showError("Enter a number from 0 to 5.");
+            return;
+        }
+        if (value < 0 || value > 5) {
+            showError("Quality must be between 0 and 5.");
             return;
         }
         long requestId = examRequestSeq.incrementAndGet();

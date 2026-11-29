@@ -63,7 +63,7 @@ public class CourseAssistantService {
         List<String> snippets = new ArrayList<>();
         for (TfIdfIndex.ScoredChunk result : ranked) {
             int page = result.chunk().pageNumber();
-            pageTexts.putIfAbsent(page, result.chunk().content());
+            pageTexts.merge(page, result.chunk().content(), (first, second) -> first + " " + second);
         }
         for (TfIdfIndex.ScoredChunk result : ranked.subList(0, Math.min(ANSWER_SNIPPETS, ranked.size()))) {
             String snippet = snippet(result.chunk().content());

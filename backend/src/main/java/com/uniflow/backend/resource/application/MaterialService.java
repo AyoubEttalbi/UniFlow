@@ -90,7 +90,12 @@ public class MaterialService implements MaterialContentPort {
         MaterialVisibility materialVisibility = parseVisibility(visibility);
         Instant now = clock.instant();
 
-        List<PageText> pages = pdfTextExtractor.extract(content);
+        List<PageText> pages;
+        try {
+            pages = pdfTextExtractor.extract(content);
+        } catch (IllegalArgumentException exception) {
+            throw ApiException.badRequest("INVALID_PDF", exception.getMessage());
+        }
         List<MaterialChunker.Chunk> chunks = chunker.chunk(pages);
         if (chunks.isEmpty()) {
             throw ApiException.badRequest("PDF_NO_TEXT", "The PDF contains no extractable text");
@@ -119,7 +124,7 @@ public class MaterialService implements MaterialContentPort {
                     chunk.tokenCount(), now));
         }
 
-        List<UUID> studentIds = List.copyOf(academicCatalog.findActiveStudentIds(moduleId));
+        List<UUID> studentIds = notificationRecipients(moduleId, materialVisibility);
         if (!studentIds.isEmpty()) {
             eventPublisher.publishEvent(new MaterialPublishedEvent(
                     module.schoolId(), moduleId, material.getId(), displayTitle, studentIds, now));
@@ -161,7 +166,7 @@ public class MaterialService implements MaterialContentPort {
         Instant now = clock.instant();
         material.publish(principal.userId(), now);
         materialRepository.saveAndFlush(material);
-        List<UUID> studentIds = List.copyOf(academicCatalog.findActiveStudentIds(material.getModuleId()));
+        List<UUID> studentIds = notificationRecipients(material.getModuleId(), material.getVisibility());
         if (!studentIds.isEmpty()) {
             eventPublisher.publishEvent(new MaterialPublishedEvent(
                     material.getSchoolId(), material.getModuleId(), material.getId(),
@@ -187,17 +192,15 @@ public class MaterialService implements MaterialContentPort {
     @Override
     @Transactional(readOnly = true)
     public Optional<MaterialInfo> findPublishedVersion(UUID versionId) {
-        return versionRepository.findById(versionId)
-                .filter(version -> {
-                    Material material = materialRepository.findById(version.getMaterialId()).orElse(null);
-                    return material != null && material.getStatus() == MaterialStatus.PUBLISHED;
-                })
-                .map(version -> {
-                    Material material = materialRepository.findById(version.getMaterialId()).orElseThrow();
-                    return new MaterialInfo(version.getId(), version.getMaterialId(), material.getModuleId(),
-                            material.getSchoolId(), material.getTitle(), material.getVisibility().name(),
-                            material.getUploadedBy());
-                });
+        return versionRepository.findById(versionId).map(version -> {
+            Material material = materialRepository.findById(version.getMaterialId()).orElse(null);
+            if (material == null || material.getStatus() != MaterialStatus.PUBLISHED) {
+                return null;
+            }
+            return new MaterialInfo(version.getId(), version.getMaterialId(), material.getModuleId(),
+                    material.getSchoolId(), material.getTitle(), material.getVisibility().name(),
+                    material.getUploadedBy());
+        });
     }
 
     @Override
@@ -216,6 +219,13 @@ public class MaterialService implements MaterialContentPort {
         generatedQuestionRepository.save(new GeneratedQuestion(
                 versionId, moduleId, draft.concept(), draft.type(), draft.prompt(), draft.payload(),
                 draft.sourcePage(), draft.status(), reviewerId, now));
+    }
+
+    private List<UUID> notificationRecipients(UUID moduleId, MaterialVisibility visibility) {
+        if (visibility == MaterialVisibility.PRIVATE) {
+            return List.of();
+        }
+        return List.copyOf(academicCatalog.findActiveStudentIds(moduleId));
     }
 
     private ModuleInfo requireManager(SecurityPrincipal principal, UUID moduleId) {
@@ -245,6 +255,9 @@ public class MaterialService implements MaterialContentPort {
         }
         if (canManage(principal, module)) {
             return material;
+        }
+        if (material.getStatus() != MaterialStatus.PUBLISHED) {
+            throw ApiException.notFound("MATERIAL_NOT_FOUND", "Material not found");
         }
         if (!principal.hasRole("STUDENT") || !academicCatalog.isStudentEnrolled(module.id(), principal.userId())
                 || !canViewStudent(material, principal.userId())) {
