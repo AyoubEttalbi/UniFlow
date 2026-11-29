@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; M0–M5 implement a verified subset (24 of 36 target tables, no WebSocket delivery yet). M5 group intelligence currently lives in `group.application`/`group.domain`; the separate `analytics` package remains a future refactor.
+**Status:** target architecture; M0–M6 implement a verified subset (35 of 36 target tables, no WebSocket delivery yet). M5 group intelligence lives in `group.application`/`group.domain`; `resource` and `exam` are implemented in M6; the separate `analytics` package remains a future refactor.
 
 ---
 
@@ -363,6 +363,8 @@ Versioning strategy: URL major version, additive changes within a version. Break
 
 ## 10. AI and retrieval
 
+M6 implements the pure-Java path: PDFBox extraction, `material_chunks`, TF-IDF ranking, template quiz generation and extractive grounded answers with citation validation. The LLM path in this section remains a target design.
+
 ### 10.1 Provider abstraction
 
 ```java
@@ -375,10 +377,12 @@ public interface AiProvider {
 
 | Implementation | Used for | Network |
 | --- | --- | --- |
-| `TfIdfAiProvider` | keyword extraction, TF-IDF chunk ranking, template quizzes, true/false and short-answer generation | no |
-| `LlmAiProvider` | grounded explanations, higher-quality MCQs and exercises | yes |
+| `TfIdfIndex` + `QuizGenerator` | keyword extraction, TF-IDF chunk ranking, template quizzes, true/false and short-answer generation | no |
+| `CourseAssistantService` | extractive grounded answers with page citations | no |
 
-Selection: `app.ai.provider=java|llm` (default `java`). The grounded assistant requires `llm`; without it the API returns a clear `AI_UNAVAILABLE` error instead of pretending.
+The optional `LlmAiProvider` from the target design is not implemented; generated answers stay inside the retrieved material and fail closed.
+
+M6 uses the pure-Java path only. A future LLM implementation can be added behind `AiProvider` without changing the APIs.
 
 ### 10.2 Ingestion pipeline
 
