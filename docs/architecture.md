@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; M0–M7 implement all 37 target tables including raw WebSocket delivery. M5 group intelligence lives in `group.application`/`group.domain`; `resource` and `exam` arrived in M6; M7 adds `audit`, notification preferences, dispatcher, deadline scan and the smart scheduler. The separate `analytics` package remains a future refactor.
+**Status:** target architecture; M0–M8 implement all 37 target tables, raw WebSocket delivery and the reproducible demo stack. M5 group intelligence lives in `group.application`/`group.domain`; `resource` and `exam` arrived in M6; M7 adds `audit`, notification preferences, dispatcher, deadline scan and the smart scheduler. The separate `analytics` package remains a future refactor.
 
 ---
 
@@ -467,7 +467,7 @@ No tracing backend in V1 (no Zipkin/Jaeger) to keep the deployment small.
 | Security | MockMvc + `spring-security-test` | role matrix, ownership, cross-tenant access, anonymous rejection |
 | Concurrency | two threads + `@Version` | one update wins, the other gets `409` |
 | Architecture | ArchUnit | package dependency rules |
-| End-to-end | manual demo script + API smoke tests | login → project → group → task → submission → review → notification |
+| End-to-end | `DemoPathIntegrationTest` + `docs/demo/demo-script.md` | login → project → group → task → submission → review → notification, with seeded demo data |
 
 Coverage gate: bundle line ≥ 75% and branch ≥ 50%, enforced by JaCoCo in `mvn verify`. The scaffold already has an integration test that starts PostgreSQL with Testcontainers and verifies the public ping plus anonymous rejection.
 
@@ -508,7 +508,7 @@ Build date: 2026-11-22. Docker 29.9.2, Compose v5.6.1, containerd image store.
 | Optimized (multi-stage, JRE, Alpine) | `eclipse-temurin:21-jre-alpine` | **412 MB** | 117.0 MB | **124.1 MiB** | `uniflow` (10001) | yes (BusyBox) |
 | Distroless (hardened) | `distroless/java21-debian12:nonroot` | **378 MB** | 117.0 MB | **111.2 MiB** | `nonroot` (65532) | no |
 
-\* `docker save <image> | gzip -1 | wc -c`, a proxy for registry pull size.
+\* `docker save <image> | gzip -1 | wc -c`, a proxy for registry pull size. Reproduce both current rows with `bash scripts/measure-images.sh`; the traditional row is historical because its Dockerfile was removed.
 
 | Comparison | Reported size | Compressed transfer |
 | --- | --- | --- |
@@ -561,7 +561,7 @@ Recommended default: **optimized**. Use **distroless** when maximum hardening ma
 ### 15.5 Production notes
 
 - `.env` is development-only and gitignored. Production uses Docker secrets or the orchestrator’s secret store.
-- The database volume is the only stateful component; back it up with `pg_dump` or volume snapshots.
+- `pgdata` and `uploads` are stateful; use `bash scripts/backup.sh` and `bash scripts/restore.sh`, documented in [docs/backup-restore.md](backup-restore.md).
 - Flyway runs at startup. For multiple instances, keep it as-is (Flyway locks) or move migrations to a dedicated job.
 - The Compose file publishes only the backend, bound to localhost. Put a TLS reverse proxy in front for real deployments.
 - Images are built with `-Dmaven.test.skip=true`; tests run in CI, not in the image build.

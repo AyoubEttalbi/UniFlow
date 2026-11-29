@@ -32,21 +32,23 @@ public class UserBootstrapService {
     }
 
     @Transactional
-    public void bootstrapAdmin(UUID schoolId, String adminEmail, String adminPassword) {
+    public UUID bootstrapAdmin(UUID schoolId, String adminEmail, String adminPassword) {
         Role adminRole = roleRepository.findByCode("ADMIN")
                 .orElseGet(() -> roleRepository.save(new Role("ADMIN", "Administrator")));
 
-        if (!userRepository.existsByEmailIgnoreCase(adminEmail)) {
-            User admin = new User(
+        User admin = userRepository.findByEmailIgnoreCase(adminEmail).orElseGet(() -> {
+            User created = new User(
                     schoolId,
                     adminEmail,
                     passwordEncoder.encode(adminPassword),
                     "System",
                     "Admin"
             );
-            admin.addRole(adminRole);
-            userRepository.save(admin);
+            created.addRole(adminRole);
+            User saved = userRepository.save(created);
             log.info("Bootstrapped default admin user: {}", adminEmail);
-        }
+            return saved;
+        });
+        return admin.getId();
     }
 }

@@ -14,6 +14,7 @@ public class SystemBootstrapRunner {
 
     private final SchoolService schoolService;
     private final UserBootstrapService userBootstrapService;
+    private final DemoDataSeeder demoDataSeeder;
 
     @Value("${app.bootstrap.admin-email}")
     private String adminEmail;
@@ -29,15 +30,18 @@ public class SystemBootstrapRunner {
 
     public SystemBootstrapRunner(
             SchoolService schoolService,
-            UserBootstrapService userBootstrapService
+            UserBootstrapService userBootstrapService,
+            DemoDataSeeder demoDataSeeder
     ) {
         this.schoolService = schoolService;
         this.userBootstrapService = userBootstrapService;
+        this.demoDataSeeder = demoDataSeeder;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void onApplicationReady() {
         UUID schoolId = schoolService.getOrCreateDefaultSchool(schoolCode, schoolName, "UTC");
-        userBootstrapService.bootstrapAdmin(schoolId, adminEmail, adminPassword);
+        UUID adminId = userBootstrapService.bootstrapAdmin(schoolId, adminEmail, adminPassword);
+        demoDataSeeder.seed(schoolId, adminId);
     }
 }
