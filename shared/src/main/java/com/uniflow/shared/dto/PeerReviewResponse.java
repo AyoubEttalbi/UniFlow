@@ -9,6 +9,8 @@ public record PeerReviewResponse(
         UUID groupId,
         UUID reviewerMemberId,
         UUID revieweeMemberId,
+        String reviewerLabel,
+        String revieweeLabel,
         UUID taskId,
         BigDecimal score,
         String comment,

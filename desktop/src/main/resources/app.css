@@ -342,3 +342,15 @@
     -fx-text-fill: #94a3b8;
     -fx-font-size: 10px;
 }
+
+.heatmap-cell-ok {
+    -fx-text-fill: #34d399;
+}
+
+.heatmap-cell-watch {
+    -fx-text-fill: #fbbf24;
+}
+
+.heatmap-cell-alert {
+    -fx-text-fill: #f87171;
+}

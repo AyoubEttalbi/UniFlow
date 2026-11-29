@@ -300,7 +300,8 @@ class SubmissionIntegrationTest {
                         .content(objectMapper.writeValueAsString(new PeerReviewRequest(
                                 reviewee, null, new BigDecimal("80"), "Solid work"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reviewerMemberId").value(reviewer.toString()));
+                .andExpect(jsonPath("$.reviewerMemberId").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.reviewerLabel").value("Member A"));
     }
 
     private GroupResponse group(UUID projectId) throws Exception {

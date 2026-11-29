@@ -8,12 +8,17 @@ import com.uniflow.shared.dto.ActivityResponse;
 import com.uniflow.shared.dto.ApiError;
 import com.uniflow.shared.dto.CalendarEvent;
 import com.uniflow.shared.dto.ClassOverviewResponse;
+import com.uniflow.shared.dto.ContributionResponse;
 import com.uniflow.shared.dto.EvaluationResponse;
+import com.uniflow.shared.dto.GroupIntelligenceResponse;
 import com.uniflow.shared.dto.GroupOverviewResponse;
 import com.uniflow.shared.dto.GroupProgressResponse;
 import com.uniflow.shared.dto.GroupRequest;
 import com.uniflow.shared.dto.GroupResponse;
+import com.uniflow.shared.dto.HeatmapResponse;
+import com.uniflow.shared.dto.HeatmapRowResponse;
 import com.uniflow.shared.dto.JoinGroupRequest;
+import com.uniflow.shared.dto.MemberContributionResponse;
 import com.uniflow.shared.dto.LoginRequest;
 import com.uniflow.shared.dto.PageResponse;
 import com.uniflow.shared.dto.PlannerDashboardResponse;
@@ -117,6 +122,7 @@ public class UniFlowDesktopApp extends Application {
     private final AtomicLong activityRequestSeq = new AtomicLong();
     private final AtomicLong groupRequestSeq = new AtomicLong();
     private final AtomicLong submissionRequestSeq = new AtomicLong();
+    private final AtomicLong intelligenceRequestSeq = new AtomicLong();
     private boolean sessionExpired;
     private UserSummary currentUser;
     private TabPane tabs;
@@ -162,6 +168,13 @@ public class UniFlowDesktopApp extends Application {
     private Button requestChangesButton;
     private Button underReviewButton;
     private VBox submissionDetailBox;
+
+    private ComboBox<ActivityResponse> intelligenceProjectFilter;
+    private TableView<HeatmapRowResponse> heatmapTable;
+    private TableView<MemberContributionResponse> contributionTable;
+    private VBox intelligenceDetailBox;
+    private Label intelligenceSummary;
+
     private TableView<GroupResponse> groupTable;
     private TableView<TaskResponse> groupTaskTable;
     private Label groupStatus;
@@ -318,6 +331,7 @@ public class UniFlowDesktopApp extends Application {
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         if (hasTeacherRole()) {
             tabs.getTabs().add(new Tab("Teacher", buildTeacherTab()));
+            tabs.getTabs().add(new Tab("Intelligence", buildIntelligenceTab()));
         }
         tabs.getTabs().addAll(
                 new Tab("Dashboard", buildDashboardTab()),
@@ -616,6 +630,12 @@ public class UniFlowDesktopApp extends Application {
                             teacherProjectFilter.getItems().setAll(projectActivities);
                             if (!projectActivities.isEmpty()) {
                                 teacherProjectFilter.getSelectionModel().selectFirst();
+                            }
+                        }
+                        if (intelligenceProjectFilter != null) {
+                            intelligenceProjectFilter.getItems().setAll(projectActivities);
+                            if (!projectActivities.isEmpty()) {
+                                intelligenceProjectFilter.getSelectionModel().selectFirst();
                             }
                         }
                         if (!projectActivities.isEmpty()) {
@@ -920,6 +940,164 @@ public class UniFlowDesktopApp extends Application {
         VBox root = new VBox(scroll);
         VBox.setVgrow(scroll, Priority.ALWAYS);
         return root;
+    }
+
+    private VBox buildIntelligenceTab() {
+        intelligenceProjectFilter = new ComboBox<>();
+        intelligenceProjectFilter.setPromptText("Select a project");
+        intelligenceProjectFilter.setPrefWidth(260);
+        intelligenceProjectFilter.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.title());
+            }
+        });
+        intelligenceProjectFilter.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> {
+                    if (newValue != null) {
+                        loadHeatmap(newValue.id());
+                    }
+                });
+
+        heatmapTable = new TableView<>();
+        heatmapTable.setPlaceholder(new Label("No groups yet"));
+        heatmapTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<HeatmapRowResponse, String> groupName = new TableColumn<>("Group");
+        groupName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().groupName()));
+        TableColumn<HeatmapRowResponse, String> health = new TableColumn<>("Health");
+        health.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().healthSeverity()));
+        TableColumn<HeatmapRowResponse, String> risk = new TableColumn<>("Risk");
+        risk.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().riskStatus()));
+        heatmapTable.getColumns().addAll(groupName, health, risk);
+        heatmapTable.setPrefHeight(220);
+        heatmapTable.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> {
+                    if (newValue != null) {
+                        loadGroupIntelligence(newValue.groupId());
+                    }
+                });
+
+        contributionTable = new TableView<>();
+        contributionTable.setPlaceholder(new Label("Select a group"));
+        contributionTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<MemberContributionResponse, String> member = new TableColumn<>("Member");
+        member.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().label()));
+        TableColumn<MemberContributionResponse, String> contribution = new TableColumn<>("Contribution");
+        contribution.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatNumber(cell.getValue().contribution())));
+        TableColumn<MemberContributionResponse, String> effort = new TableColumn<>("Effort");
+        effort.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatNumber(cell.getValue().acceptedEffortShare())));
+        TableColumn<MemberContributionResponse, String> deliverables = new TableColumn<>("Deliverables");
+        deliverables.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatNumber(cell.getValue().deliverablesShare())));
+        TableColumn<MemberContributionResponse, String> peer = new TableColumn<>("Peer");
+        peer.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatNumber(cell.getValue().peerReviewShare())));
+        TableColumn<MemberContributionResponse, String> teacher = new TableColumn<>("Teacher");
+        teacher.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatNumber(cell.getValue().teacherEvaluationShare())));
+        contributionTable.getColumns().addAll(member, contribution, effort, deliverables, peer, teacher);
+        contributionTable.setPrefHeight(180);
+
+        intelligenceDetailBox = new VBox(6);
+        intelligenceDetailBox.getStyleClass().add("detail-card");
+        intelligenceSummary = new Label("Select a project");
+        intelligenceSummary.getStyleClass().add("details");
+
+        Label heatmapLabel = new Label("Class heatmap");
+        heatmapLabel.getStyleClass().add("section-title");
+        Label contributionLabel = new Label("Verified contribution");
+        contributionLabel.getStyleClass().add("section-title");
+        Label explanationLabel = new Label("Health and risk explanation");
+        explanationLabel.getStyleClass().add("section-title");
+        VBox content = new VBox(12, intelligenceProjectFilter, heatmapLabel, heatmapTable,
+                contributionLabel, contributionTable, explanationLabel, intelligenceDetailBox, intelligenceSummary);
+        content.setPadding(new Insets(18));
+        VBox.setVgrow(heatmapTable, Priority.ALWAYS);
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("scroll-pane");
+        VBox root = new VBox(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        return root;
+    }
+
+    private void loadHeatmap(UUID projectId) {
+        long requestId = intelligenceRequestSeq.incrementAndGet();
+        intelligenceSummary.setText("Loading group intelligence...");
+        sendAsync(() -> authRequest("/api/v1/projects/" + projectId + "/heatmap").GET().build(),
+                new TypeReference<HeatmapResponse>() {
+                },
+                heatmap -> {
+                    if (requestId != intelligenceRequestSeq.get()) {
+                        return;
+                    }
+                    updateHeatmapColumns(heatmap.milestones());
+                    heatmapTable.setItems(FXCollections.observableArrayList(heatmap.groups()));
+                    contributionTable.setItems(FXCollections.<MemberContributionResponse>observableArrayList());
+                    intelligenceDetailBox.getChildren().clear();
+                    intelligenceSummary.setText(heatmap.groups().size() + " groups · "
+                            + heatmap.milestones().size() + " milestones");
+                },
+                error -> intelligenceSummary.setText("Could not load heatmap: " + error));
+    }
+
+    private void updateHeatmapColumns(List<String> milestones) {
+        heatmapTable.getColumns().removeIf(column -> column.getId() != null
+                && column.getId().startsWith("milestone-"));
+        for (int i = 0; i < milestones.size(); i++) {
+            int index = i;
+            TableColumn<HeatmapRowResponse, String> column = new TableColumn<>(milestones.get(i));
+            column.setId("milestone-" + i);
+            column.setCellValueFactory(cell -> {
+                var cells = cell.getValue().cells();
+                if (index >= cells.size()) {
+                    return new ReadOnlyStringWrapper("—");
+                }
+                var heatCell = cells.get(index);
+                return new ReadOnlyStringWrapper(heatCell.status() + " " + formatNumber(heatCell.progress()));
+            });
+            heatmapTable.getColumns().add(column);
+        }
+    }
+
+    private void loadGroupIntelligence(UUID groupId) {
+        long requestId = intelligenceRequestSeq.incrementAndGet();
+        intelligenceDetailBox.getChildren().clear();
+        sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/intelligence").GET().build(),
+                new TypeReference<GroupIntelligenceResponse>() {
+                },
+                intelligence -> {
+                    if (requestId != intelligenceRequestSeq.get()) {
+                        return;
+                    }
+                    contributionTable.setItems(FXCollections.observableArrayList(
+                            intelligence.contribution().members()));
+                    Label risk = new Label("Risk: " + intelligence.risk().status()
+                            + " · " + intelligence.risk().daysLate() + " days late");
+                    risk.getStyleClass().add(intelligence.risk().status().equals("BEHIND")
+                            ? "metric-alert" : "metric-value");
+                    Label riskDetail = new Label(intelligence.risk().explanation());
+                    riskDetail.setWrapText(true);
+                    Label health = new Label("Health: " + intelligence.health().severity());
+                    health.getStyleClass().add("section-title");
+                    Label healthDetail = new Label(intelligence.health().explanation());
+                    healthDetail.setWrapText(true);
+                    intelligenceDetailBox.getChildren().addAll(risk, riskDetail, health, healthDetail);
+                    for (var flag : intelligence.health().flags()) {
+                        Label line = new Label(flag.code() + " — " + flag.detail());
+                        line.setWrapText(true);
+                        intelligenceDetailBox.getChildren().add(line);
+                    }
+                    intelligenceSummary.setText("Contribution weights: effort "
+                            + formatNumber(intelligence.contribution().weights().acceptedEffort())
+                            + ", deliverables " + formatNumber(intelligence.contribution().weights().deliverables())
+                            + ", peer " + formatNumber(intelligence.contribution().weights().peerReview())
+                            + ", teacher " + formatNumber(intelligence.contribution().weights().teacherEvaluation()));
+                },
+                error -> intelligenceSummary.setText("Could not load group intelligence: " + error));
     }
 
     private void loadTeacherOverview(UUID projectId) {
