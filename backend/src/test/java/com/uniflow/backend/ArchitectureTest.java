@@ -149,4 +149,32 @@ class ArchitectureTest {
                 .check(CLASSES);
     }
 
+    @Test
+    void evaluationMustNotDependOnGroupInternals() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.evaluation..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.group.infrastructure..",
+                        "com.uniflow.backend.group.domain..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void groupMustNotDependOnEvaluation() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.group..")
+                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.evaluation..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void notificationMustNotDependOnGroupOrEvaluation() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.notification..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.group..",
+                        "com.uniflow.backend.evaluation..")
+                .check(CLASSES);
+    }
+
 }

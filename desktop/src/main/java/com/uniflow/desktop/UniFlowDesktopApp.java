@@ -7,6 +7,9 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.uniflow.shared.dto.ActivityResponse;
 import com.uniflow.shared.dto.ApiError;
 import com.uniflow.shared.dto.CalendarEvent;
+import com.uniflow.shared.dto.ClassOverviewResponse;
+import com.uniflow.shared.dto.EvaluationResponse;
+import com.uniflow.shared.dto.GroupOverviewResponse;
 import com.uniflow.shared.dto.GroupProgressResponse;
 import com.uniflow.shared.dto.GroupRequest;
 import com.uniflow.shared.dto.GroupResponse;
@@ -15,6 +18,9 @@ import com.uniflow.shared.dto.LoginRequest;
 import com.uniflow.shared.dto.PageResponse;
 import com.uniflow.shared.dto.PlannerDashboardResponse;
 import com.uniflow.shared.dto.PlannerModule;
+import com.uniflow.shared.dto.ReviewRequest;
+import com.uniflow.shared.dto.SubmissionQueueItem;
+import com.uniflow.shared.dto.SubmissionVersionResponse;
 import com.uniflow.shared.dto.RefreshRequest;
 import com.uniflow.shared.dto.TokenResponse;
 import com.uniflow.shared.dto.TaskProgressRequest;
@@ -146,6 +152,11 @@ public class UniFlowDesktopApp extends Application {
     private int activityTotalPages;
 
     private ComboBox<ActivityResponse> projectFilter;
+    private ComboBox<ActivityResponse> teacherProjectFilter;
+    private TableView<GroupOverviewResponse> teacherGroupTable;
+    private TableView<SubmissionQueueItem> reviewQueueTable;
+    private Label teacherSummary;
+    private VBox submissionDetailBox;
     private TableView<GroupResponse> groupTable;
     private TableView<TaskResponse> groupTaskTable;
     private Label groupStatus;
@@ -300,6 +311,9 @@ public class UniFlowDesktopApp extends Application {
 
         tabs = new TabPane();
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        if (!isStudent()) {
+            tabs.getTabs().add(new Tab("Teacher", buildTeacherTab()));
+        }
         tabs.getTabs().addAll(
                 new Tab("Dashboard", buildDashboardTab()),
                 new Tab("Activities", buildActivitiesTab()),
@@ -593,6 +607,12 @@ public class UniFlowDesktopApp extends Application {
                     projectActivities = new ArrayList<>(result.content());
                     if (projectFilter != null) {
                         projectFilter.getItems().setAll(projectActivities);
+                        if (teacherProjectFilter != null) {
+                            teacherProjectFilter.getItems().setAll(projectActivities);
+                            if (!projectActivities.isEmpty()) {
+                                teacherProjectFilter.getSelectionModel().selectFirst();
+                            }
+                        }
                         if (!projectActivities.isEmpty()) {
                             projectFilter.getSelectionModel().selectFirst();
                         }
@@ -810,6 +830,163 @@ public class UniFlowDesktopApp extends Application {
                                     String description, Instant dueAt) {
         return new TaskRequest(title, description, null, status, progress, weight,
                 BigDecimal.ONE, dueAt, false, null, null);
+    }
+
+    private VBox buildTeacherTab() {
+        teacherProjectFilter = new ComboBox<>();
+        teacherProjectFilter.setPromptText("Select a project");
+        teacherProjectFilter.setPrefWidth(260);
+        teacherProjectFilter.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.title());
+            }
+        });
+        teacherProjectFilter.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> {
+                    if (newValue != null) {
+                        loadTeacherOverview(newValue.id());
+                        loadReviewQueue(newValue.id());
+                    }
+                });
+
+        teacherGroupTable = new TableView<>();
+        teacherGroupTable.setPlaceholder(new Label("No groups yet"));
+        teacherGroupTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<GroupOverviewResponse, String> groupName = new TableColumn<>("Group");
+        groupName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().name()));
+        TableColumn<GroupOverviewResponse, String> progress = new TableColumn<>("Progress");
+        progress.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatNumber(cell.getValue().studentProgress())));
+        TableColumn<GroupOverviewResponse, String> risk = new TableColumn<>("At risk");
+        risk.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().atRisk() ? "YES" : "no"));
+        teacherGroupTable.getColumns().addAll(groupName, progress, risk);
+        teacherGroupTable.setPrefHeight(200);
+
+        reviewQueueTable = new TableView<>();
+        reviewQueueTable.setPlaceholder(new Label("No submissions yet"));
+        reviewQueueTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<SubmissionQueueItem, String> queueGroup = new TableColumn<>("Group");
+        queueGroup.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().groupName()));
+        TableColumn<SubmissionQueueItem, String> queueTask = new TableColumn<>("Task");
+        queueTask.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().taskTitle()));
+        TableColumn<SubmissionQueueItem, String> queueStatus = new TableColumn<>("Status");
+        queueStatus.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
+        TableColumn<SubmissionQueueItem, String> queueVersion = new TableColumn<>("Version");
+        queueVersion.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                String.valueOf(cell.getValue().versionNo())));
+        reviewQueueTable.getColumns().addAll(queueGroup, queueTask, queueStatus, queueVersion);
+        reviewQueueTable.setPrefHeight(200);
+        reviewQueueTable.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> {
+                    if (newValue != null) {
+                        loadSubmissionDetail(newValue.submissionId());
+                    }
+                });
+
+        Button approve = new Button("Approve");
+        approve.getStyleClass().add("primary");
+        approve.setOnAction(e -> reviewSelected("APPROVE"));
+        Button requestChanges = new Button("Request changes");
+        requestChanges.getStyleClass().add("secondary");
+        requestChanges.setOnAction(e -> reviewSelected("REQUEST_CHANGES"));
+        Button underReview = new Button("Mark under review");
+        underReview.getStyleClass().add("secondary");
+        underReview.setOnAction(e -> reviewSelected("UNDER_REVIEW"));
+        HBox actions = new HBox(8, approve, requestChanges, underReview);
+
+        submissionDetailBox = new VBox(6);
+        submissionDetailBox.getStyleClass().add("detail-card");
+        teacherSummary = new Label("Select a project");
+        teacherSummary.getStyleClass().add("details");
+
+        Label groupsLabel = new Label("Class overview");
+        groupsLabel.getStyleClass().add("section-title");
+        Label queueLabel = new Label("Review queue");
+        queueLabel.getStyleClass().add("section-title");
+        VBox root = new VBox(12, teacherProjectFilter, groupsLabel, teacherGroupTable,
+                queueLabel, reviewQueueTable, actions, submissionDetailBox, teacherSummary);
+        root.setPadding(new Insets(18));
+        VBox.setVgrow(reviewQueueTable, Priority.ALWAYS);
+        return root;
+    }
+
+    private void loadTeacherOverview(UUID projectId) {
+        teacherSummary.setText("Loading class overview...");
+        sendAsync(() -> authRequest("/api/v1/projects/" + projectId + "/class-overview").GET().build(),
+                new TypeReference<ClassOverviewResponse>() {
+                },
+                overview -> {
+                    teacherGroupTable.setItems(FXCollections.observableArrayList(overview.groups()));
+                    long atRisk = overview.atRisk().size();
+                    long inactive = overview.inactiveStudents().size();
+                    teacherSummary.setText(overview.groups().size() + " groups · " + atRisk
+                            + " at risk · " + inactive + " inactive students");
+                },
+                error -> teacherSummary.setText("Could not load class overview"));
+    }
+
+    private void loadReviewQueue(UUID projectId) {
+        sendAsync(() -> authRequest("/api/v1/projects/" + projectId + "/submissions").GET().build(),
+                new TypeReference<List<SubmissionQueueItem>>() {
+                },
+                queue -> reviewQueueTable.setItems(FXCollections.observableArrayList(queue)),
+                this::showError);
+    }
+
+    private void loadSubmissionDetail(UUID submissionId) {
+        sendAsync(() -> authRequest("/api/v1/submissions/" + submissionId + "/versions").GET().build(),
+                new TypeReference<List<SubmissionVersionResponse>>() {
+                },
+                versions -> {
+                    submissionDetailBox.getChildren().setAll(versions.stream()
+                            .map(version -> new Label("v" + version.versionNo() + " — "
+                                    + version.fileName() + " (" + version.sizeBytes() + " bytes)"))
+                            .toList());
+                },
+                this::showError);
+
+        sendAsync(() -> authRequest("/api/v1/submissions/" + submissionId + "/history").GET().build(),
+                new TypeReference<List<EvaluationResponse>>() {
+                },
+                history -> history.forEach(evaluation -> {
+                    if (evaluation.feedback() != null) {
+                        Label label = new Label("Feedback: " + evaluation.feedback());
+                        label.setWrapText(true);
+                        submissionDetailBox.getChildren().add(label);
+                    }
+                }),
+                this::showError);
+    }
+
+    private void reviewSelected(String decision) {
+        SubmissionQueueItem item = reviewQueueTable.getSelectionModel().getSelectedItem();
+        if (item == null) {
+            showError("Select a submission first.");
+            return;
+        }
+        TextInputDialog feedbackDialog = new TextInputDialog();
+        feedbackDialog.setTitle("Review submission");
+        feedbackDialog.setHeaderText("Feedback for " + item.taskTitle());
+        Optional<String> feedback = feedbackDialog.showAndWait();
+        if (feedback.isEmpty()) {
+            return;
+        }
+        ReviewRequest request = new ReviewRequest(
+                decision, feedback.get().trim(), null, null);
+        sendAsync(() -> authRequest("/api/v1/submissions/" + item.submissionId() + "/review")
+                        .POST(jsonBody(request)).build(),
+                new TypeReference<com.uniflow.shared.dto.SubmissionResponse>() {
+                },
+                updated -> {
+                    if (teacherProjectFilter.getValue() != null) {
+                        loadReviewQueue(teacherProjectFilter.getValue().id());
+                        loadTeacherOverview(teacherProjectFilter.getValue().id());
+                    }
+                    loadSubmissionDetail(item.submissionId());
+                },
+                this::showError);
     }
 
     private VBox buildCalendarTab() {

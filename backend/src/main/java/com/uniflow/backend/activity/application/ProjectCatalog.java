@@ -1,5 +1,6 @@
 package com.uniflow.backend.activity.application;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +17,7 @@ public interface ProjectCatalog {
             UUID schoolId,
             UUID moduleId,
             String status,
+            Instant dueAt,
             boolean allowStudentGroups,
             Short maxGroupSize
     ) {
