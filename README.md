@@ -36,13 +36,13 @@ Spring Boot 3.5 modular monolith (Java 21)
         │
         ├── PostgreSQL 16          (Flyway migrations)
         ├── local file storage     (StorageService)
-        └── optional LLM API       (AiProvider)
+        └── pure-Java TF-IDF       (page citations)
 ```
 
 - **Modular monolith:** one deployable backend with implemented domains `identity`, `academic`, `activity`, `group`, `evaluation`, `notification`, `resource` and `exam`; `analytics` remains a future refactor.
 - **Desktop client:** JavaFX 21, kept outside Docker and talking to the API over HTTP.
 - **Shared contracts:** the `shared` Maven module holds the DTOs used by both sides.
-- **Swappable AI:** pure-Java TF-IDF provider plus an optional LLM provider, behind `AiProvider`.
+- **Retrieval:** pure-Java TF-IDF over page-aware chunks; grounded answers are extractive and fail closed.
 - **Swappable storage:** local filesystem behind `StorageService`.
 
 See [docs/architecture.md](docs/architecture.md) for the full design, security model, algorithms and ADRs.
@@ -148,7 +148,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 
 | Document | Contents |
 | --- | --- |
-| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (35 tables migrated in M0–M6), ERDs, indexes, constraints, formulas, migration strategy |
+| [docs/database-schema.md](docs/database-schema.md) | 37-table target schema (35 tables migrated in M0–M6), ERDs, indexes, constraints, formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
 | [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
 

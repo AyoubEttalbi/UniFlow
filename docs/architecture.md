@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; M0–M6 implement a verified subset (35 of 36 target tables, no WebSocket delivery yet). M5 group intelligence lives in `group.application`/`group.domain`; `resource` and `exam` are implemented in M6; the separate `analytics` package remains a future refactor.
+**Status:** target architecture; M0–M6 implement a verified subset (35 of 37 target tables, no WebSocket delivery yet). M5 group intelligence lives in `group.application`/`group.domain`; `resource` and `exam` are implemented in M6; the separate `analytics` package remains a future refactor.
 
 ---
 
@@ -13,7 +13,7 @@
 | Full-Java project | Spring Boot backend and JavaFX desktop client; no React, Python, Redis or MinIO |
 | One deployable backend | Modular monolith, one Spring Boot process, one database |
 | Desktop UI outside Docker | JavaFX runs on the student/teacher machine and talks to the API over HTTP |
-| Swappable AI | `AiProvider` interface with a pure-Java TF-IDF implementation and an LLM implementation |
+| Retrieval | pure-Java TF-IDF over `material_chunks`; LLM provider is a future target |
 | Swappable storage | `StorageService` interface with a local-filesystem implementation |
 | Multi-school later | `school_id` on tenant-owned tables and in the security principal from day one |
 | Demoable in 5 minutes | Group intelligence first, then planner, then Exam Coach |
@@ -138,7 +138,7 @@ This is a pragmatic layered-per-domain structure, not a pure hexagonal architect
 | `group` | Collaboration and group intelligence | `ProjectGroup`, `GroupMember`, `Task`, `Submission`, `ProgressCalculator`, `ContributionCalculator`, `GroupHealthAnalyzer`, `RiskPredictor` |
 | `evaluation` | Teacher evaluation and peer feedback | `Evaluation`, `Grade`, `PeerReview` |
 | `resource` | Official and shared documents | `Material`, `MaterialVersion`, `StorageService`, `PdfTextExtractor` |
-| `exam` | Exam preparation and AI | `Quiz`, `Question`, `QuizAttempt`, `Sm2Scheduler`, `MasteryService`, `ReadinessCalculator`, `AiProvider`, `RetrievalService`, `CitationValidator` |
+| `exam` | Exam preparation and AI | `QuizService`, `TfIdfIndex`, `QuizGenerator`, `CourseAssistantService`, `ReadinessService`, `Sm2Scheduler`, `CitationValidator` |
 | `notification` | Urgency-aware notifications | `Notification`, `NotificationPreference`, `NotificationDispatcher`, `NotificationWebSocketHandler` |
 | `analytics` | Read-only dashboards | `ClassOverviewQuery`, `HeatmapQuery`, `RankingQuery` |
 | `common` | Cross-cutting infrastructure | `SecurityConfig`, `GlobalExceptionHandler`, `ApiError` mapping |

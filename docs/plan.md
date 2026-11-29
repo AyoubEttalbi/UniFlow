@@ -298,7 +298,7 @@ M1 auth/structure → M2 activities → M3 groups/tasks → M4 submissions/revie
 
 - M1 is a hard gate: every later feature needs identity and modules.
 - M3’s weighted progress is a hard gate for M4 and M5.
-- M6 can start in parallel with M5 only after M4’s submission model is stable.
+- M6 was started after M4’s submission model was stable and ran after M5.
 - Notifications (M7) depend on events from M2–M6; design the event names early.
 
 ---

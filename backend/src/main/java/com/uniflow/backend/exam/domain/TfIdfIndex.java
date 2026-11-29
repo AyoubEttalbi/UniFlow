@@ -42,19 +42,23 @@ public final class TfIdfIndex {
         List<ScoredChunk> scored = new ArrayList<>();
         for (int i = 0; i < chunks.size(); i++) {
             Map<String, Integer> frequency = frequencies.get(i);
-            double sum = 0.0;
-            double squared = 0.0;
-            for (String term : queryTerms) {
-                Integer raw = frequency.get(term);
-                if (raw == null) {
-                    continue;
-                }
-                double weight = raw * idf.getOrDefault(term, 1.0);
-                sum += weight;
-                squared += weight * weight;
+            double dot = 0.0;
+            double queryNorm = 0.0;
+            double documentNorm = 0.0;
+            for (Map.Entry<String, Integer> entry : frequency.entrySet()) {
+                double weight = entry.getValue() * idf.getOrDefault(entry.getKey(), 1.0);
+                documentNorm += weight * weight;
             }
-            if (sum > 0.0) {
-                double score = sum / Math.sqrt(squared);
+            for (String term : queryTerms) {
+                double queryWeight = idf.getOrDefault(term, 1.0);
+                queryNorm += queryWeight * queryWeight;
+                Integer raw = frequency.get(term);
+                if (raw != null) {
+                    dot += queryWeight * raw * idf.getOrDefault(term, 1.0);
+                }
+            }
+            if (dot > 0.0 && queryNorm > 0.0 && documentNorm > 0.0) {
+                double score = dot / (Math.sqrt(queryNorm) * Math.sqrt(documentNorm));
                 scored.add(new ScoredChunk(chunks.get(i), round(score)));
             }
         }

@@ -18,8 +18,9 @@ public final class CitationValidator {
             if (!availablePages.contains(citation.page())) {
                 return new Result(false, "Cited page " + citation.page() + " was not retrieved");
             }
+            String quote = normalize(citation.quote());
             String pageText = normalize(pageTexts.getOrDefault(citation.page(), ""));
-            if (pageText.isEmpty() || !pageText.contains(normalize(citation.quote()))) {
+            if (quote.isEmpty() || pageText.isEmpty() || !pageText.contains(quote)) {
                 return new Result(false, "Quoted span is not present on cited page " + citation.page());
             }
         }

@@ -34,7 +34,7 @@ public final class QuizGenerator {
                                 keywords.get((i + 7) % keywords.size())).stream().distinct().limit(4).toList(),
                         keyword, sentence, chunk.pageNumber());
                 case TRUE_FALSE -> {
-                    boolean truth = i % 2 == 0;
+                    boolean truth = (i / types.length) % 2 == 0;
                     String statement = truth ? sentence : sentence.replaceAll("(?i)" + keyword, alternate);
                     yield new Draft(type, concept(keyword), "True or false? " + statement,
                             List.of(), Boolean.toString(truth), sentence, chunk.pageNumber());
