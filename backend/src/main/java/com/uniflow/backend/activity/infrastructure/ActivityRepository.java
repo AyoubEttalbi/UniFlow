@@ -12,6 +12,10 @@ import java.util.UUID;
 
 public interface ActivityRepository extends JpaRepository<Activity, UUID>, JpaSpecificationExecutor<Activity> {
 
+    List<Activity> findTop500ByModuleIdInAndStatusOrderByDueAtAsc(Collection<UUID> moduleIds, ActivityStatus status);
+
+    List<Activity> findTop500BySchoolIdAndStatusOrderByDueAtAsc(UUID schoolId, ActivityStatus status);
+
     List<Activity> findAllByModuleIdInAndStatusOrderByDueAtAsc(Collection<UUID> moduleIds, ActivityStatus status);
 
     List<Activity> findAllBySchoolIdAndStatusOrderByDueAtAsc(UUID schoolId, ActivityStatus status);

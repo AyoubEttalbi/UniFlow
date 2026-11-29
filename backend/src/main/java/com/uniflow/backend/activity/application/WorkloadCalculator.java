@@ -90,7 +90,7 @@ public class WorkloadCalculator {
     }
 
     private double priorityScore(WorkloadInput input, int daysUntilDue) {
-        double urgency = daysUntilDue <= 0 ? 2.0 : 1.0 / daysUntilDue;
+        double urgency = 1.0 / Math.max(daysUntilDue, 1);
         double weight = input.weight() == null || input.weight().signum() <= 0
                 ? 1.0
                 : input.weight().doubleValue();

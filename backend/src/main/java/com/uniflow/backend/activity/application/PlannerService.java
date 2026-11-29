@@ -114,7 +114,7 @@ public class PlannerService {
         PageRequest pageRequest = PageRequest.of(
                 safePage,
                 safeSize,
-                Sort.by(Sort.Order.asc("dueAt"), Sort.Order.desc("createdAt"))
+                Sort.by(Sort.Order.asc("dueAt"), Sort.Order.desc("createdAt"), Sort.Order.desc("id"))
         );
         Page<Activity> result = activityRepository.findAll(specification, pageRequest);
 
@@ -310,12 +310,12 @@ public class PlannerService {
             if (scope.moduleIds().isEmpty()) {
                 return List.of();
             }
-            return activityRepository.findAllByModuleIdInAndStatusOrderByDueAtAsc(
+            return activityRepository.findTop500ByModuleIdInAndStatusOrderByDueAtAsc(
                     scope.moduleIds(),
                     ActivityStatus.PUBLISHED
             );
         }
-        return activityRepository.findAllBySchoolIdAndStatusOrderByDueAtAsc(
+        return activityRepository.findTop500BySchoolIdAndStatusOrderByDueAtAsc(
                 schoolId,
                 ActivityStatus.PUBLISHED
         );

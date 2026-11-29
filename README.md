@@ -20,7 +20,7 @@ Academic work is fragmented across modules, WhatsApp groups, Moodle and classroo
 - **Group intelligence** — project groups with weighted progress, verified contribution (not task-count inflation), health indicators and pace-based risk prediction. This is the differentiator.
 - **Teacher workspace** — class overview, group heatmap, at-risk list, inactive-student detection, submission review with versions and feedback history.
 - **Exam Coach** — upload course PDFs, generate quizzes grounded in the material, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
-- **Notifications** — urgency-aware, preference-driven, delivered live over WebSocket.
+- **Notifications** — basic activity inbox today; urgency-aware, preference-driven WebSocket delivery is planned for M7.
 
 The complete specification is in the root `UniFlow – Intelligent Academic Command Center.md` file.
 
@@ -99,7 +99,7 @@ See [docs/architecture.md](docs/architecture.md) for the full design, security m
 ### Run the backend and database
 
 ```bash
-cp .env.example .env          # set a real POSTGRES_PASSWORD
+cp .env.example .env          # set real POSTGRES_PASSWORD, JWT_SECRET and BOOTSTRAP_ADMIN_PASSWORD
 docker compose up -d --build
 curl http://127.0.0.1:8090/api/v1/ping
 ```
@@ -127,7 +127,7 @@ docker compose down -v         # also delete data
 mvn -B -ntp verify
 ```
 
-Tests use Testcontainers, so Docker must be running. The suite covers unit tests, integration tests and ArchUnit dependency rules.
+Tests use Testcontainers, so Docker must be running. `verify` runs unit tests, integration tests, ArchUnit dependency rules and JaCoCo coverage checks; CI runs the same command.
 
 ---
 
@@ -148,7 +148,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 
 | Document | Contents |
 | --- | --- |
-| [docs/database-schema.md](docs/database-schema.md) | 36-table schema, ERDs, indexes, constraints, progress/contribution/SM-2 formulas, migration strategy |
+| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (13 tables migrated in M0–M2), ERDs, indexes, constraints, formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
 | [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
 

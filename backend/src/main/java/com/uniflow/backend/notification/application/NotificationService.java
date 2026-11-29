@@ -1,9 +1,7 @@
 package com.uniflow.backend.notification.application;
 
-import com.uniflow.backend.academic.application.AcademicCatalog;
-import com.uniflow.backend.academic.application.ModuleInfo;
-import com.uniflow.backend.activity.domain.Activity;
 import com.uniflow.backend.common.error.ApiException;
+import com.uniflow.backend.common.event.ActivityPublishedEvent;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.notification.domain.Notification;
 import com.uniflow.backend.notification.infrastructure.NotificationRepository;
@@ -13,50 +11,63 @@ import com.uniflow.shared.dto.UnreadCountResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class NotificationService {
 
+    private static final int TITLE_MAX_LENGTH = 200;
+    private static final int BATCH_SIZE = 200;
+
     private final NotificationRepository notificationRepository;
-    private final AcademicCatalog academicCatalog;
     private final Clock clock;
 
     public NotificationService(
             NotificationRepository notificationRepository,
-            AcademicCatalog academicCatalog,
             Clock clock
     ) {
         this.notificationRepository = notificationRepository;
-        this.academicCatalog = academicCatalog;
         this.clock = clock;
     }
 
-    @Transactional
-    public void notifyActivityPublished(Activity activity, ModuleInfo module) {
-        Set<UUID> studentIds = academicCatalog.findActiveStudentIds(activity.getModuleId());
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onActivityPublished(ActivityPublishedEvent event) {
+        List<UUID> studentIds = new ArrayList<>(event.studentIds());
         if (studentIds.isEmpty()) {
             return;
         }
-        Instant now = clock.instant();
-        String deadline = activity.getDueAt() == null ? "No deadline" : "Due " + activity.getDueAt();
-        List<Notification> notifications = studentIds.stream()
-                .map(studentId -> new Notification(
-                        activity.getSchoolId(),
-                        studentId,
-                        "ACTIVITY_PUBLISHED",
-                        "New " + activity.getType().name().toLowerCase() + ": " + activity.getTitle(),
-                        module.code() + " — " + deadline,
-                        now
-                ))
-                .toList();
-        notificationRepository.saveAll(notifications);
+        String title = truncate("New " + event.activityType().toLowerCase() + ": " + event.title(), TITLE_MAX_LENGTH);
+        String deadline = event.dueAt() == null ? "No deadline" : "Due " + event.dueAt();
+        String body = truncate(event.moduleCode() + " — " + deadline, 2000);
+        String payload = "{\"activityId\":\"" + event.activityId() + "\",\"moduleId\":\"" + event.moduleId() + "\"}";
+
+        for (int from = 0; from < studentIds.size(); from += BATCH_SIZE) {
+            List<UUID> batch = studentIds.subList(from, Math.min(from + BATCH_SIZE, studentIds.size()));
+            List<Notification> notifications = batch.stream()
+                    .map(studentId -> new Notification(
+                            event.schoolId(),
+                            studentId,
+                            event.activityId(),
+                            "ACTIVITY_PUBLISHED",
+                            title,
+                            body,
+                            payload,
+                            event.publishedAt(),
+                            null
+                    ))
+                    .toList();
+            notificationRepository.saveAll(notifications);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -69,9 +80,10 @@ public class NotificationService {
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
         PageRequest pageRequest = PageRequest.of(safePage, safeSize);
+        Instant now = clock.instant();
         Page<Notification> notifications = unreadOnly
-                ? notificationRepository.findAllByUserIdAndReadAtIsNullOrderByCreatedAtDesc(principal.userId(), pageRequest)
-                : notificationRepository.findAllByUserIdOrderByCreatedAtDesc(principal.userId(), pageRequest);
+                ? notificationRepository.findActiveUnreadByUserId(principal.userId(), now, pageRequest)
+                : notificationRepository.findActiveByUserId(principal.userId(), now, pageRequest);
 
         List<NotificationResponse> content = notifications.getContent().stream()
                 .map(this::toResponse)
@@ -96,7 +108,7 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public UnreadCountResponse unreadCount(SecurityPrincipal principal) {
         return new UnreadCountResponse(
-                notificationRepository.countByUserIdAndReadAtIsNull(principal.userId())
+                notificationRepository.countActiveUnreadByUserId(principal.userId(), clock.instant())
         );
     }
 
@@ -110,5 +122,12 @@ public class NotificationService {
                 notification.getCreatedAt(),
                 notification.getReadAt()
         );
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
     }
 }

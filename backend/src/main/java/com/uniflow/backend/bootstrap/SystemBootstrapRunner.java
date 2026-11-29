@@ -15,10 +15,10 @@ public class SystemBootstrapRunner {
     private final SchoolService schoolService;
     private final UserBootstrapService userBootstrapService;
 
-    @Value("${app.bootstrap.admin-email:admin@uniflow.edu}")
+    @Value("${app.bootstrap.admin-email}")
     private String adminEmail;
 
-    @Value("${app.bootstrap.admin-password:Admin1234!}")
+    @Value("${app.bootstrap.admin-password}")
     private String adminPassword;
 
     @Value("${app.bootstrap.school-code:DEFAULT}")

@@ -62,10 +62,18 @@ class ArchitectureTest {
     }
 
     @Test
-    void notificationMustNotDependOnActivityInfrastructure() {
+    void notificationMustNotDependOnActivity() {
         noClasses()
                 .that().resideInAPackage("com.uniflow.backend.notification..")
-                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.activity.infrastructure..")
+                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.activity..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void activityMustNotDependOnNotification() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.activity..")
+                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.notification..")
                 .check(CLASSES);
     }
 
