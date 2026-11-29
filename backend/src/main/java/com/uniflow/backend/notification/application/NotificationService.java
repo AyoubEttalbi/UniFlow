@@ -3,6 +3,7 @@ package com.uniflow.backend.notification.application;
 import com.uniflow.backend.common.error.ApiException;
 import com.uniflow.backend.common.event.ActivityPublishedEvent;
 import com.uniflow.backend.common.event.AnnouncementPublishedEvent;
+import com.uniflow.backend.common.event.MaterialPublishedEvent;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.notification.domain.Notification;
 import com.uniflow.backend.notification.infrastructure.NotificationRepository;
@@ -97,6 +98,26 @@ public class NotificationService {
                     ))
                     .toList();
             notificationRepository.saveAll(notifications);
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onMaterialPublished(MaterialPublishedEvent event) {
+        List<UUID> studentIds = List.copyOf(event.studentIds());
+        if (studentIds.isEmpty()) {
+            return;
+        }
+        String title = truncate("New course material: " + event.title(), TITLE_MAX_LENGTH);
+        String body = truncate("A new PDF is available for your module.", 2000);
+        String payload = "{\"materialId\":\"" + event.materialId() + "\",\"moduleId\":\"" + event.moduleId() + "\"}";
+        for (int from = 0; from < studentIds.size(); from += BATCH_SIZE) {
+            List<UUID> batch = studentIds.subList(from, Math.min(from + BATCH_SIZE, studentIds.size()));
+            notificationRepository.saveAll(batch.stream()
+                    .map(studentId -> new Notification(
+                            event.schoolId(), studentId, null, "MATERIAL_PUBLISHED",
+                            title, body, payload, event.publishedAt(), null))
+                    .toList());
         }
     }
 

@@ -8,7 +8,7 @@
 ![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-> **Status:** milestones M0–M5 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace and group intelligence.
+> **Status:** milestones M0–M6 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace, group intelligence and Exam Coach.
 
 ---
 
@@ -19,7 +19,7 @@ Academic work is fragmented across modules, WhatsApp groups, Moodle and classroo
 - **Student workspace** — every module, course, TD, TP, project and exam in one dashboard, with deadlines, workload totals, a smart weekly plan and calendar export.
 - **Group intelligence** — weighted progress, effort-weighted verified contribution, health flags with plain-language explanations, pace-based risk prediction and a class heatmap.
 - **Teacher workspace** — class overview, at-risk list, inactive-student detection, submission review with versions and feedback history, and the groups × milestones heatmap.
-- **Exam Coach** — upload course PDFs, generate quizzes grounded in the material, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
+- **Exam Coach** — upload course PDFs, extract page-aware text, generate TF-IDF-grounded quizzes, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
 - **Notifications** — basic activity inbox today; urgency-aware, preference-driven WebSocket delivery is planned for M7.
 
 The complete specification is in the root `UniFlow – Intelligent Academic Command Center.md` file.
@@ -39,7 +39,7 @@ Spring Boot 3.5 modular monolith (Java 21)
         └── optional LLM API       (AiProvider)
 ```
 
-- **Modular monolith:** one deployable backend with implemented domains `identity`, `academic`, `activity`, `group`, `evaluation` and `notification`; `exam`, `resource` and `analytics` are target packages for M6–M7.
+- **Modular monolith:** one deployable backend with implemented domains `identity`, `academic`, `activity`, `group`, `evaluation`, `notification`, `resource` and `exam`; `analytics` remains a future refactor.
 - **Desktop client:** JavaFX 21, kept outside Docker and talking to the API over HTTP.
 - **Shared contracts:** the `shared` Maven module holds the DTOs used by both sides.
 - **Swappable AI:** pure-Java TF-IDF provider plus an optional LLM provider, behind `AiProvider`.
@@ -54,12 +54,12 @@ See [docs/architecture.md](docs/architecture.md) for the full design, security m
 | Layer | Technology |
 | --- | --- |
 | Language | Java 21 |
+| PDF processing | Apache PDFBox 3 |
 | Backend | Spring Boot 3.5, Spring Web, Spring Security, Spring Data JPA |
 | Database | PostgreSQL 16, Flyway |
 | Desktop | JavaFX 21, Jackson |
 | Real-time | WebSocket |
-| Documents | Apache PDFBox |
-| AI | `AiProvider` with TF-IDF (pure Java) and LLM implementations |
+| Retrieval | pure-Java TF-IDF with page citations |
 | Build | Maven (multi-module) |
 | Deployment | Docker, Docker Compose |
 | Testing | JUnit 5, Mockito, Testcontainers |
@@ -148,7 +148,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 
 | Document | Contents |
 | --- | --- |
-| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (24 tables migrated in M0–M5), ERDs, indexes, constraints, formulas, migration strategy |
+| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (35 tables migrated in M0–M6), ERDs, indexes, constraints, formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
 | [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
 
@@ -162,7 +162,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 - **M3 — Groups and tasks (done):** invite codes, task board, weighted progress, activity log.
 - **M4 — Teacher workspace (done):** submissions, versions, review workflow, grades, peer reviews, class overview, announcements.
 - **M5 — Group intelligence (done):** contribution, health, risk prediction, heatmap, anonymized peer reviews.
-- **M6 — Exam Coach:** PDF ingestion, quizzes, SM-2, mastery, readiness, grounded assistant.
+- **M6 — Exam Coach (done):** PDF ingestion, TF-IDF quizzes, SM-2, mastery, readiness, grounded assistant.
 - **M7 — Smart features:** scheduler, notification engine, WebSocket, hardening.
 - **M8 — Testing and delivery:** seed data, end-to-end tests, demo, pilot.
 

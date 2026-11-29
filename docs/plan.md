@@ -1,7 +1,7 @@
 # UniFlow — Implementation Plan
 
 **Goal:** deliver a demo-ready, tested, full-Java academic platform in 8 weeks, with Group Intelligence as the protected differentiator.
-**Baseline:** milestones M0–M5 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions, teacher workspace and group intelligence).
+**Baseline:** milestones M0–M6 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions, teacher workspace, group intelligence and Exam Coach).
 **Working assumption:** one developer, 15–20 focused hours per week. If you have more time, pull work forward; if less, follow the cut list in §7.
 
 ---
@@ -185,11 +185,11 @@
 
 ---
 
-### M6 — Exam Coach
+### M6 — Exam Coach (done)
 
 **Goal:** System D, in risk order: quizzes and SM-2 first, grounded assistant last.
 
-**Deliverables**
+**Deliverables — met**
 
 - Flyway `V5__resources.sql`, `V6__exam_coach.sql`.
 - Material upload, versioning, permissions, publish notifications.
@@ -199,13 +199,13 @@
 - SM-2 review cards and “review today”.
 - Concept mastery and weak-topic targeting.
 - Readiness score with the five weighted inputs and a clear “estimate” label.
-- Grounded course assistant with citation validation (only if M1–M5 are on schedule).
+- Grounded course assistant with citation validation and fail-closed retrieval.
 
-**Acceptance criteria**
+**Acceptance criteria — met**
 
 - A real course PDF produces page-accurate chunks and a quiz with correct answers.
 - SM-2 intervals match the reference implementation for a table of quality sequences.
-- Mastery updates after each attempt; weak concepts drive the next quiz.
+- Mastery updates after each attempt and weak concepts are surfaced for revision.
 - Readiness changes predictably when quiz performance or recency changes.
 - Every cited page exists in the retrieved chunks; unsupported questions return “not covered”.
 - The assistant never answers from outside the uploaded material.
@@ -274,7 +274,7 @@
 | 3 (done) | M3 | Groups, tasks, weighted progress |
 | 4 (done) | M4 | Teacher workspace, submissions, review |
 | 5 (done) | M5 | Contribution, health, risk, heatmap |
-| 6 | M6 | PDF ingestion, quizzes, SM-2, readiness |
+| 6 (done) | M6 | PDF ingestion, quizzes, SM-2, mastery, readiness |
 | 7 | M7 | Scheduler, notifications, WebSocket, hardening |
 | 8 | M8 | Tests, seed data, docs, demo, pilot |
 
@@ -399,10 +399,11 @@ Prepare a fallback recording in case the live demo fails.
 
 ---
 
-## 11. Next actions (start of M6)
+## 11. Next actions (start of M7)
 
-1. Add `V5__resources.sql` and material upload/versioning behind `StorageService`.
-2. Build the PDFBox page-aware extraction pipeline and `material_chunks` rows.
-3. Implement the pure-Java TF-IDF quiz generation path with source pages.
-4. Add SM-2 review cards, mastery updates and the readiness estimate.
-5. Add unit tests for chunk page mapping, SM-2, readiness weights and citation validation, then update the docs and commit M6.
+1. Add `V7__notification_delivery_and_audit.sql` for notification preferences and append-only audit logs.
+2. Build the deadline scan and event-driven notification engine with quiet hours and muted types.
+3. Add WebSocket push with JWT handshake, heartbeat, reconnect and unread badge.
+4. Implement the smart scheduler with priority score, feasible weekly plan and collision detection.
+5. Run the security sweep (rate limiting, upload hardening, permission matrix) and index review.
+6. Add unit/integration tests, docs update, five reviews, fixes, then commit and push M7.

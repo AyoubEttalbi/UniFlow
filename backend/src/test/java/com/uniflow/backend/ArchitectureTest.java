@@ -47,7 +47,27 @@ class ArchitectureTest {
                         "com.uniflow.backend.activity..",
                         "com.uniflow.backend.group..",
                         "com.uniflow.backend.evaluation..",
-                        "com.uniflow.backend.notification..")
+                        "com.uniflow.backend.notification..",
+                        "com.uniflow.backend.resource..",
+                        "com.uniflow.backend.exam..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void examMustNotDependOnResourceInternals() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.exam..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.resource.infrastructure..",
+                        "com.uniflow.backend.resource.domain..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void resourceMustNotDependOnExam() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.resource..")
+                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.exam..")
                 .check(CLASSES);
     }
 
