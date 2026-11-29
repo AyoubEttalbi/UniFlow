@@ -8,7 +8,7 @@
 ![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-> **Status:** milestones M0–M4 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review and teacher workspace.
+> **Status:** milestones M0–M5 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace and group intelligence.
 
 ---
 
@@ -17,8 +17,8 @@
 Academic work is fragmented across modules, WhatsApp groups, Moodle and classroom announcements. UniFlow is built around the academic structure and automated decisions, not around a to-do list.
 
 - **Student workspace** — every module, course, TD, TP, project and exam in one dashboard, with deadlines, workload totals, a smart weekly plan and calendar export.
-- **Group intelligence** — project groups with weighted progress today; verified contribution, health indicators and pace-based risk prediction are the M5 differentiator.
-- **Teacher workspace** — class overview, at-risk list, inactive-student detection and submission review with versions and feedback history; the group heatmap is planned for M5.
+- **Group intelligence** — weighted progress, effort-weighted verified contribution, health flags with plain-language explanations, pace-based risk prediction and a class heatmap.
+- **Teacher workspace** — class overview, at-risk list, inactive-student detection, submission review with versions and feedback history, and the groups × milestones heatmap.
 - **Exam Coach** — upload course PDFs, generate quizzes grounded in the material, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
 - **Notifications** — basic activity inbox today; urgency-aware, preference-driven WebSocket delivery is planned for M7.
 
@@ -148,7 +148,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 
 | Document | Contents |
 | --- | --- |
-| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (24 tables migrated in M0–M4), ERDs, indexes, constraints, formulas, migration strategy |
+| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (24 tables migrated in M0–M5), ERDs, indexes, constraints, formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
 | [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
 
@@ -161,7 +161,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 - **M2 — Activities and planner (done):** deadlines, dashboard, calendar, `.ics`, workload, attachments, notifications.
 - **M3 — Groups and tasks (done):** invite codes, task board, weighted progress, activity log.
 - **M4 — Teacher workspace (done):** submissions, versions, review workflow, grades, peer reviews, class overview, announcements.
-- **M5 — Group intelligence:** contribution, health, risk prediction, heatmap.
+- **M5 — Group intelligence (done):** contribution, health, risk prediction, heatmap, anonymized peer reviews.
 - **M6 — Exam Coach:** PDF ingestion, quizzes, SM-2, mastery, readiness, grounded assistant.
 - **M7 — Smart features:** scheduler, notification engine, WebSocket, hardening.
 - **M8 — Testing and delivery:** seed data, end-to-end tests, demo, pilot.

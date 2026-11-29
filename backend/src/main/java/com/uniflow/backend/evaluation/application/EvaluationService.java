@@ -9,9 +9,11 @@ import com.uniflow.backend.evaluation.domain.PeerReview;
 import com.uniflow.backend.evaluation.infrastructure.EvaluationRepository;
 import com.uniflow.backend.evaluation.infrastructure.GradeRepository;
 import com.uniflow.backend.evaluation.infrastructure.PeerReviewRepository;
+import com.uniflow.backend.group.application.EvaluationPort;
 import com.uniflow.backend.group.application.GroupAccessService;
 import com.uniflow.shared.dto.GradeRequest;
 import com.uniflow.shared.dto.GradeResponse;
+import com.uniflow.shared.dto.MemberEvaluationRequest;
 import com.uniflow.shared.dto.PeerReviewRequest;
 import com.uniflow.shared.dto.PeerReviewResponse;
 import org.springframework.stereotype.Service;
@@ -20,12 +22,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
-public class EvaluationService implements com.uniflow.backend.group.application.EvaluationPort {
+public class EvaluationService implements EvaluationPort {
 
     private final GradeRepository gradeRepository;
     private final PeerReviewRepository peerReviewRepository;
@@ -112,14 +116,28 @@ public class EvaluationService implements com.uniflow.backend.group.application.
         UUID taskId = groupAccessService.requireTaskInGroup(groupId, request.taskId());
         PeerReview review = peerReviewRepository.saveAndFlush(new PeerReview(
                 groupId, reviewerId, revieweeId, taskId, score, request.comment(), clock.instant()));
-        return toPeerReviewResponse(review);
+        return toPeerReviewResponse(review, principal, labels(groupId));
+    }
+
+    @Transactional
+    public void recordMemberEvaluation(SecurityPrincipal principal, UUID groupId, MemberEvaluationRequest request) {
+        groupAccessService.requireManageGroup(principal, groupAccessService.requireGroup(groupId));
+        UUID memberId = groupAccessService.requireMemberIdInGroup(groupId, request.memberId());
+        BigDecimal score = request.score();
+        BigDecimal maxScore = request.maxScore() == null ? BigDecimal.valueOf(100) : request.maxScore();
+        if (score == null || score.signum() < 0 || maxScore.signum() <= 0 || score.compareTo(maxScore) > 0) {
+            throw ApiException.badRequest("INVALID_EVALUATION", "Score must be between 0 and maxScore");
+        }
+        evaluationRepository.saveAndFlush(new com.uniflow.backend.evaluation.domain.Evaluation(
+                null, groupId, memberId, principal.userId(), score, maxScore, request.feedback(), clock.instant()));
     }
 
     @Transactional(readOnly = true)
     public List<PeerReviewResponse> peerReviews(SecurityPrincipal principal, UUID groupId) {
         verifyGroupAccess(principal, groupId);
+        Map<UUID, String> labels = labels(groupId);
         return peerReviewRepository.findAllByGroupIdOrderByCreatedAtDesc(groupId).stream()
-                .map(this::toPeerReviewResponse)
+                .map(review -> toPeerReviewResponse(review, principal, labels))
                 .toList();
     }
 
@@ -139,6 +157,37 @@ public class EvaluationService implements com.uniflow.backend.group.application.
         return evaluationRepository.findAllBySubmissionIdOrderByEvaluatedAtAsc(submissionId).stream()
                 .map(this::toEvaluationResponse)
                 .toList();
+    }
+
+    @Override
+    public List<PeerScore> peerScores(UUID groupId) {
+        return peerReviewRepository.findAllByGroupIdOrderByCreatedAtDesc(groupId).stream()
+                .map(review -> new PeerScore(review.getReviewerMemberId(), review.getRevieweeMemberId(), review.getScore()))
+                .toList();
+    }
+
+    @Override
+    public List<TeacherScore> teacherScores(UUID groupId, Map<UUID, UUID> submissionToMember) {
+        Map<UUID, UUID> mapping = submissionToMember == null ? Map.of() : submissionToMember;
+        return evaluationRepository.findAllByGroupIdOrderByEvaluatedAtDesc(groupId).stream()
+                .map(evaluation -> {
+                    UUID memberId = evaluation.getMemberId() != null
+                            ? evaluation.getMemberId()
+                            : mapping.get(evaluation.getSubmissionId());
+                    return memberId == null
+                            ? null
+                            : new TeacherScore(memberId, evaluation.getScore(), evaluation.getMaxScore());
+                })
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    private Map<UUID, String> labels(UUID groupId) {
+        Map<UUID, String> result = new LinkedHashMap<>();
+        for (GroupAccessService.MemberLabel label : groupAccessService.memberLabels(groupId)) {
+            result.put(label.memberId(), label.label());
+        }
+        return result;
     }
 
     private com.uniflow.shared.dto.EvaluationResponse toEvaluationResponse(
@@ -174,9 +223,14 @@ public class EvaluationService implements com.uniflow.backend.group.application.
                 grade.getScore(), grade.getMaxScore(), grade.getSource().name(), grade.getPublishedAt());
     }
 
-    private PeerReviewResponse toPeerReviewResponse(PeerReview review) {
+    private PeerReviewResponse toPeerReviewResponse(
+            PeerReview review, SecurityPrincipal principal, Map<UUID, String> labels) {
+        boolean anonymize = principal != null && principal.hasRole("STUDENT");
+        UUID reviewerId = anonymize ? null : review.getReviewerMemberId();
+        UUID revieweeId = anonymize ? null : review.getRevieweeMemberId();
         return new PeerReviewResponse(
-                review.getId(), review.getGroupId(), review.getReviewerMemberId(), review.getRevieweeMemberId(),
+                review.getId(), review.getGroupId(), reviewerId, revieweeId,
+                labels.get(review.getReviewerMemberId()), labels.get(review.getRevieweeMemberId()),
                 review.getTaskId(), review.getScore(), review.getComment(), review.getCreatedAt());
     }
 }

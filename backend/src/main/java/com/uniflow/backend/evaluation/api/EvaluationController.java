@@ -4,6 +4,7 @@ import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.evaluation.application.EvaluationService;
 import com.uniflow.shared.dto.GradeRequest;
 import com.uniflow.shared.dto.GradeResponse;
+import com.uniflow.shared.dto.MemberEvaluationRequest;
 import com.uniflow.shared.dto.PeerReviewRequest;
 import com.uniflow.shared.dto.PeerReviewResponse;
 import jakarta.validation.Valid;
@@ -63,5 +64,15 @@ public class EvaluationController {
             @PathVariable UUID groupId
     ) {
         return evaluationService.peerReviews(principal, groupId);
+    }
+
+    @PostMapping("/groups/{groupId}/member-evaluations")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    public void recordMemberEvaluation(
+            @AuthenticationPrincipal SecurityPrincipal principal,
+            @PathVariable UUID groupId,
+            @Valid @RequestBody MemberEvaluationRequest request
+    ) {
+        evaluationService.recordMemberEvaluation(principal, groupId, request);
     }
 }

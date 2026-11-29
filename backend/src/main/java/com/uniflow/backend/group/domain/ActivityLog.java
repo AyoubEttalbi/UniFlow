@@ -68,6 +68,10 @@ public class ActivityLog {
         return action;
     }
 
+    public java.util.UUID getGroupId() {
+        return groupId;
+    }
+
     public java.util.UUID getActorId() {
         return actorId;
     }

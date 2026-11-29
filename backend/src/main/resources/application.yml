@@ -59,6 +59,11 @@ management:
 app:
   storage:
     location: ${STORAGE_LOCATION:./uploads}
+  contribution:
+    accepted-effort: ${CONTRIBUTION_WEIGHT_EFFORT:0.50}
+    deliverables: ${CONTRIBUTION_WEIGHT_DELIVERABLES:0.20}
+    peer-review: ${CONTRIBUTION_WEIGHT_PEER:0.15}
+    teacher-evaluation: ${CONTRIBUTION_WEIGHT_TEACHER:0.15}
   security:
     jwt:
       secret: ${JWT_SECRET:?set JWT_SECRET in the environment}

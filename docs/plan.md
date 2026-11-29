@@ -1,7 +1,7 @@
 # UniFlow — Implementation Plan
 
 **Goal:** deliver a demo-ready, tested, full-Java academic platform in 8 weeks, with Group Intelligence as the protected differentiator.
-**Baseline:** milestones M0–M4 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions and teacher workspace).
+**Baseline:** milestones M0–M5 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions, teacher workspace and group intelligence).
 **Working assumption:** one developer, 15–20 focused hours per week. If you have more time, pull work forward; if less, follow the cut list in §7.
 
 ---
@@ -156,29 +156,30 @@
 
 ---
 
-### M5 — Group intelligence
+### M5 — Group intelligence (done)
 
 **Goal:** the signature differentiator.
 
-**Deliverables**
+**Deliverables — met**
 
-- Verified contribution calculator (effort-weighted accepted tasks, deliverables, peer reviews, teacher evaluation).
-- Peer review flow (one review per pair, anonymized display).
-- Group health analyzer: overdue, blocked, inactive member, workload imbalance, deadline risk.
+- Effort-weighted verified contribution with configurable weights (`app.contribution.*`) and component breakdown.
+- Peer review flow (one review per pair, anonymized labels for students, raw ids for teachers).
+- Teacher member evaluations, with fallback to submission evaluations for contribution inputs.
+- Group health analyzer: overdue, blocked, inactive member, workload imbalance, task/project deadline risk.
 - Risk predictor: 7-day velocity, projected finish, `ON_TRACK` / `AT_RISK` / `BEHIND`.
-- Class heatmap (groups × milestone tasks).
-- Optional JGit contribution adapter behind a feature flag.
+- Class heatmap (groups × milestone tasks) with batched queries.
 - Desktop: health badges, contribution breakdown, heatmap, risk explanation.
+- JGit contribution adapter deliberately cut (first item on the §7 cut list).
 
-**Acceptance criteria**
+**Acceptance criteria — met**
 
-- The specification’s example (“80% done but one member did 5%”) is reproducible with seeded data.
-- Contribution cannot be inflated by creating many tiny tasks: the effort-weighted formula and a unit test prove it.
+- The specification’s example (“80% done but one member did 5%”) is reproduced by a unit test.
+- Contribution cannot be inflated by creating many tiny tasks: effort dominates and a unit test proves the bound.
 - Health flags explain themselves in plain language.
 - Risk prediction is deterministic for a fixed clock and dataset.
-- Heatmap renders 8 groups × 6 milestones without N+1.
+- Heatmap renders 8 groups × 6 milestones within a bounded query count.
 
-**Tests:** contribution anti-inflation, health flag matrix, risk classification boundaries, heatmap query count.
+**Tests:** contribution anti-inflation, health flag matrix, risk classification boundaries, anonymized peer reviews, permission matrix, heatmap query count.
 
 **Demo:** open the red group; show member C at 5%, projected finish 4 days late, and the two blocking tasks.
 
@@ -272,7 +273,7 @@
 | 2 | M2 | Activities, dashboard, calendar, workload |
 | 3 | M3 | Groups, tasks, weighted progress |
 | 4 | M4 | Teacher workspace, submissions, review |
-| 5 | M5 | Contribution, health, risk, heatmap |
+| 5 (done) | M5 | Contribution, health, risk, heatmap |
 | 6 | M6 | PDF ingestion, quizzes, SM-2, readiness |
 | 7 | M7 | Scheduler, notifications, WebSocket, hardening |
 | 8 | M8 | Tests, seed data, docs, demo, pilot |
@@ -398,10 +399,10 @@ Prepare a fallback recording in case the live demo fails.
 
 ---
 
-## 11. Next actions (start of M5)
+## 11. Next actions (start of M6)
 
-1. Add `group.domain.ContributionCalculator` with the four weighted components.
-2. Implement group health flags and risk prediction from `docs/database-schema.md` §6.2–6.3.
-3. Build the class heatmap (groups × milestone tasks) with bounded queries.
-4. Add ranking and inactive-student insights to the teacher desktop.
-5. Add unit tests for contribution, health and risk with fixed clocks, then update the docs and commit M5.
+1. Add `V5__resources.sql` and material upload/versioning behind `StorageService`.
+2. Build the PDFBox page-aware extraction pipeline and `material_chunks` rows.
+3. Implement the pure-Java TF-IDF quiz generation path with source pages.
+4. Add SM-2 review cards, mastery updates and the readiness estimate.
+5. Add unit tests for chunk page mapping, SM-2, readiness weights and citation validation, then update the docs and commit M6.

@@ -11,6 +11,9 @@ import com.uniflow.backend.group.infrastructure.ProjectGroupRepository;
 import com.uniflow.backend.group.infrastructure.TaskRepository;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -153,5 +156,20 @@ public class GroupAccessService {
 
     public boolean isActiveMember(UUID groupId, UUID studentId) {
         return findActiveMember(groupId, studentId).isPresent();
+    }
+
+    public List<MemberLabel> memberLabels(UUID groupId) {
+        List<GroupMember> members = new ArrayList<>(memberRepository
+                .findAllByGroupIdInAndLeftAtIsNull(List.of(groupId)));
+        members.sort(Comparator.comparing(GroupMember::getJoinedAt)
+                .thenComparing(member -> member.getId().toString()));
+        List<MemberLabel> labels = new ArrayList<>();
+        for (int i = 0; i < members.size(); i++) {
+            labels.add(new MemberLabel(members.get(i).getId(), "Member " + (char) ('A' + i)));
+        }
+        return List.copyOf(labels);
+    }
+
+    public record MemberLabel(UUID memberId, String label) {
     }
 }

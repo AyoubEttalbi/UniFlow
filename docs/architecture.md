@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; M0–M4 implement a verified subset (24 of 36 target tables, no WebSocket delivery yet).
+**Status:** target architecture; M0–M5 implement a verified subset (24 of 36 target tables, no WebSocket delivery yet). M5 group intelligence currently lives in `group.application`/`group.domain`; the separate `analytics` package remains a future refactor.
 
 ---
 
@@ -422,7 +422,7 @@ Selection: `app.ai.provider=java|llm` (default `java`). The grounded assistant r
 | Readiness | `exam.domain.ReadinessCalculator` | quiz, coverage, recency, exercises, revision | 0–100 estimate + weak topics |
 | TF-IDF retrieval | `exam.domain.TfIdfIndex` | chunks, question | ranked chunks |
 
-All algorithms are pure functions/classes with an injected `Clock`, so they are unit-testable without Spring or a database. Formulas are documented in `docs/database-schema.md` §6.
+All algorithms are pure functions/classes with an injected `Clock` where time matters, so they are unit-testable without Spring or a database. Contribution weights are injected from `app.contribution.*`, not hard-coded. Formulas are documented in `docs/database-schema.md` §6.
 
 ---
 
