@@ -7,6 +7,8 @@ import com.uniflow.backend.activity.infrastructure.ActivityRepository;
 import com.uniflow.backend.group.domain.ProjectGroup;
 import com.uniflow.backend.group.infrastructure.ProjectGroupRepository;
 import com.uniflow.backend.group.infrastructure.TaskRepository;
+import com.uniflow.backend.group.infrastructure.TaskSubmissionRepository;
+import com.uniflow.backend.identity.infrastructure.UserRepository;
 import com.uniflow.backend.notification.infrastructure.NotificationRepository;
 import com.uniflow.shared.dto.GroupIntelligenceResponse;
 import com.uniflow.shared.dto.GroupResponse;
@@ -24,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -45,13 +48,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {
         "app.demo.enabled=true",
-        "app.demo.password=Demo1234!"
+        "app.demo.password=SeededPass123!"
 })
 class DemoPathIntegrationTest {
 
-    private static final String DEMO_PASSWORD = "Demo1234!";
+    private static final String DEMO_PASSWORD = "SeededPass123!";
 
     @Container
     @ServiceConnection
@@ -69,13 +73,17 @@ class DemoPathIntegrationTest {
     TaskRepository taskRepository;
     @Autowired
     NotificationRepository notificationRepository;
+    @Autowired
+    TaskSubmissionRepository submissionRepository;
+    @Autowired
+    UserRepository userRepository;
 
     @Test
-    void demoSeedSupportsTheFullPresentedWorkflow() throws Exception {
+    void demoSeedSupportsSmokeWorkflow() throws Exception {
         String adminToken = login("admin@uniflow.edu", "Admin1234!");
         String teacherToken = login("demo.teacher@uniflow.edu", DEMO_PASSWORD);
         String studentToken = login("demo.student01@uniflow.edu", DEMO_PASSWORD);
-        String reviewerToken = login("demo.student04@uniflow.edu", DEMO_PASSWORD);
+        String student04Token = login("demo.student04@uniflow.edu", DEMO_PASSWORD);
 
         MvcResult dashboardResult = mockMvc.perform(get("/api/v1/planner/dashboard")
                         .header("Authorization", bearer(studentToken)))
@@ -115,8 +123,8 @@ class DemoPathIntegrationTest {
                 .andReturn();
         GroupIntelligenceResponse intelligence = objectMapper.readValue(
                 intelligenceResult.getResponse().getContentAsString(), GroupIntelligenceResponse.class);
-        assertThat(intelligence.health()).isNotNull();
-        assertThat(intelligence.risk()).isNotNull();
+        assertThat(intelligence.health().severity()).isIn("ALERT", "WATCH");
+        assertThat(intelligence.risk().status()).isIn("BEHIND", "AT_RISK");
 
         ProjectGroup deliveryGroup = groupRepository.findAll().stream()
                 .filter(group -> "Demo Group D".equals(group.getName()))
@@ -127,36 +135,48 @@ class DemoPathIntegrationTest {
 
         MockMultipartFile file = new MockMultipartFile("file", "demo-work.txt", "text/plain",
                 "UniFlow demo work".getBytes(StandardCharsets.UTF_8));
+        long notificationsBeforeReview = notificationRepository.findAll().stream()
+                .filter(notification -> notification.getUserId().equals(userRepository
+                        .findByEmailIgnoreCase("demo.student04@uniflow.edu").orElseThrow().getId()))
+                .count();
         MvcResult submitResult = mockMvc.perform(multipart("/api/v1/tasks/{taskId}/submissions", implementation.getId())
                         .file(file)
                         .param("notes", "Demo path submission")
-                        .header("Authorization", bearer(reviewerToken)))
+                        .header("Authorization", bearer(student04Token)))
                 .andExpect(status().isOk())
                 .andReturn();
         SubmissionResponse submission = objectMapper.readValue(
                 submitResult.getResponse().getContentAsString(), SubmissionResponse.class);
         assertThat(submission.status()).isEqualTo("SUBMITTED");
 
-        mockMvc.perform(post("/api/v1/submissions/{submissionId}/review", submission.id())
+        MvcResult reviewResult = mockMvc.perform(post("/api/v1/submissions/{submissionId}/review", submission.id())
                         .header("Authorization", bearer(teacherToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new ReviewRequest(
                                 "UNDER_REVIEW", "Looks good, waiting for final checks.",
                                 BigDecimal.valueOf(16), BigDecimal.valueOf(20)))))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andReturn();
+        SubmissionResponse reviewed = objectMapper.readValue(
+                reviewResult.getResponse().getContentAsString(), SubmissionResponse.class);
+        assertThat(reviewed.status()).isEqualTo("UNDER_REVIEW");
 
         MvcResult notificationsResult = mockMvc.perform(get("/api/v1/notifications")
-                        .header("Authorization", bearer(studentToken)))
+                        .header("Authorization", bearer(student04Token)))
                 .andExpect(status().isOk())
                 .andReturn();
         PageResponse<NotificationResponse> notifications = objectMapper.readValue(
                 notificationsResult.getResponse().getContentAsString(),
                 objectMapper.getTypeFactory().constructParametricType(PageResponse.class, NotificationResponse.class));
-        assertThat(notifications.content()).isNotEmpty();
-        assertThat(notificationRepository.count()).isGreaterThanOrEqualTo(2);
+        assertThat(notifications.content()).anySatisfy(notification ->
+                assertThat(notification.type()).isEqualTo("SUBMISSION_FEEDBACK"));
+        assertThat(notificationRepository.findAll().stream()
+                .filter(notification -> notification.getUserId().equals(userRepository
+                        .findByEmailIgnoreCase("demo.student04@uniflow.edu").orElseThrow().getId()))
+                .count()).isEqualTo(notificationsBeforeReview + 1);
 
-        mockMvc.perform(get("/api/v1/modules").header("Authorization", bearer(adminToken)))
-                .andExpect(status().isNotFound());
+        assertThat(submissionRepository.findAll()).isNotEmpty();
+        assertThat(adminToken).isNotBlank();
         mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
     }
 

@@ -8,10 +8,10 @@ This script matches the seeded demo dataset created when `APP_DEMO_ENABLED=true`
 cp .env.example .env
 docker compose up -d --build
 curl http://127.0.0.1:8090/api/v1/ping
-mvn -pl desktop -am javafx:run
+bash scripts/run-desktop.sh
 ```
 
-Say: "The stack seeds one 2026–2027 year, semester 5, four modules, twenty-four users, eight project groups and weighted tasks on startup. No manual database edits."
+Pre-warm the build before starting the clock. Say: "The stack seeds one 2026–2027 year, semester 5, four modules, 24 students, two teachers, eight project groups and weighted tasks on startup. No manual database edits."
 
 ## 00:45–01:45 — Student dashboard
 
@@ -23,7 +23,7 @@ Show the Dashboard tab: **21 h remaining**, recommended daily load, and today's 
 
 Log in as `demo.teacher@uniflow.edu` / `Demo1234!`.
 
-Open Teacher → Intelligence. Select the demo project. Show the heatmap with four milestones and eight groups. Highlight **Demo Group C** as the red group (low progress, risk flag), then open its contribution, health and risk panels.
+Open Teacher → Intelligence. Select the demo project. Show the heatmap with four milestones and eight groups. Highlight **Demo Group C** as the watch/alert case (low progress, overdue task, risk flag), then open its contribution, health and risk panels.
 
 ## 02:45–03:45 — Submission workflow
 
@@ -41,4 +41,4 @@ Upload a course PDF as the teacher, generate a quiz, answer one question, show t
 
 - `curl` fails: wait for the backend healthcheck or run `docker compose logs -f backend`.
 - Desktop cannot connect: pass `-Duniflow.api.base=http://127.0.0.1:8090`.
-- Seed data missing: confirm `APP_DEMO_ENABLED=true` in `.env`, then `docker compose restart backend`.
+- Seed data missing: confirm `APP_DEMO_ENABLED=true` in `.env`, then `docker compose up -d --force-recreate backend`.

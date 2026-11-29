@@ -8,7 +8,7 @@
 ![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-> **Status:** milestones M0–M8 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace, group intelligence, Exam Coach, smart scheduler, notification engine, WebSocket, hardening, demo seed, E2E smoke test and delivery docs.
+> **Status:** milestones M0–M8 code and docs complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace, group intelligence, Exam Coach, smart scheduler, notification engine, WebSocket, hardening, demo seed, E2E smoke test and delivery docs. The video recording is recorded from `docs/demo/demo-script.md` before submission.
 
 ---
 
@@ -104,17 +104,17 @@ docker compose up -d --build
 curl http://127.0.0.1:8090/api/v1/ping
 ```
 
-`.env.example` ships demo-safe local values and enables `APP_DEMO_ENABLED=true`; the seeder creates the demo dataset on first boot. Change `POSTGRES_PASSWORD`, `JWT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` and `DEMO_SEED_PASSWORD` before any non-local use.
+`.env.example` ships demo-safe local values and enables `APP_DEMO_ENABLED=true`; the seeder creates the demo dataset on first boot. For any non-local use, set `APP_DEMO_ENABLED=false` and change `POSTGRES_PASSWORD`, `JWT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` and `DEMO_SEED_PASSWORD`.
 
 The API is published on `127.0.0.1:8090` because `8080` is commonly occupied; change `BACKEND_PORT` in `.env` to move it. PostgreSQL is internal to the Compose network and its data lives in the `pgdata` volume.
 
 ### Run the JavaFX desktop
 
 ```bash
-mvn -pl desktop -am javafx:run
+bash scripts/run-desktop.sh
 ```
 
-The desktop defaults to `http://localhost:8090`; override it with `-Duniflow.api.base=http://host:port`.
+The desktop defaults to `http://localhost:8090`; override it with `-Duniflow.api.base=http://host:port`. `scripts/run-desktop.sh` installs `shared` locally, then launches the JavaFX module.
 
 ### Demo accounts
 
@@ -181,7 +181,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 - **M5 — Group intelligence (done):** contribution, health, risk prediction, heatmap, anonymized peer reviews.
 - **M6 — Exam Coach (done):** PDF ingestion, TF-IDF quizzes, SM-2, mastery, readiness, grounded assistant.
 - **M7 — Smart features (done):** deadline scan, quiet hours, muted types, dedup, raw WebSocket push, smart scheduler, rate limiting, upload hardening, audit logs, permission sweep.
-- **M8 — Testing and delivery (done):** demo seed, E2E smoke test, Docker/backup scripts, demo script, slides outline and pilot checklist.
+- **M8 — Testing and delivery (code/docs done):** demo seed, E2E smoke test, Docker/backup scripts, demo script, slides outline and pilot checklist; attach the recorded demo before submission.
 
 The detailed plan, cut list and definition of done are in [docs/plan.md](docs/plan.md).
 

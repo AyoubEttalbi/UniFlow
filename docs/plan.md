@@ -242,7 +242,7 @@
 
 ---
 
-### M8 — Testing, deployment, demo (done)
+### M8 — Testing, deployment, demo (code and docs done; recording pending)
 
 **Goal:** make it presentable and reproducible.
 
@@ -257,7 +257,7 @@
 
 **Acceptance criteria**
 
-- A fresh clone runs with three commands: `cp .env.example .env`, `docker compose up -d --build`, `mvn -pl desktop -am javafx:run`.
+- A fresh clone runs with three commands: `cp .env.example .env`, `docker compose up -d --build`, `bash scripts/run-desktop.sh`.
 - Demo script completes in under 5 minutes without manual database edits.
 - All tests green from a clean database.
 - The image comparison table in `docs/architecture.md` is reproducible with the documented commands.
@@ -276,7 +276,7 @@
 | 5 (done) | M5 | Contribution, health, risk, heatmap |
 | 6 (done) | M6 | PDF ingestion, quizzes, SM-2, mastery, readiness |
 | 7 (done) | M7 | Scheduler, notifications, WebSocket, hardening |
-| 8 (done) | M8 | Tests, seed data, docs, demo, pilot |
+| 8 (code/docs done) | M8 | Tests, seed data, docs, demo script, pilot checklist |
 
 If Exam Coach slips, ship quizzes + SM-2 and drop the grounded assistant. Contribution, health and risk are already shipped and are not on the cut list.
 
@@ -366,17 +366,17 @@ Run `mvn verify` locally and in CI. Time-dependent services take an injected `Cl
 
 ---
 
-## 9. Demo script (5 minutes)
+## 9. Demo script (5 minutes, see `docs/demo/demo-script.md`)
 
 | Time | Action | What the audience sees |
 | --- | --- | --- |
-| 0:00 | Teacher logs in, opens the Java project | Eight groups, heatmap, one red group |
-| 0:45 | Open the red group | Member C at 5% contribution, projected finish 4 days late, two overdue tasks, one blocker |
-| 1:45 | Switch to the student dashboard | 21 h remaining, today’s plan ordered by priority |
-| 2:45 | Open the group task board | Weighted progress 65%, Backend at 50%, comments and versions |
-| 3:30 | Teacher requests changes; student resubmits | State machine and version history; live notification |
+| 0:00 | Pre-warm stack; teacher logs into the demo project | Eight groups, four milestones, one watch/alert group |
+| 0:45 | Open Demo Group C | Low progress, overdue task, health flag and risk status |
+| 1:45 | Switch to `demo.student01` dashboard | 21 h remaining, today’s plan ordered by priority |
+| 2:45 | Open a group task board | Weighted tasks, submission state and version history |
+| 3:30 | Student submits; teacher reviews | State machine and feedback notification |
 | 4:00 | Upload a course PDF, generate a quiz | Questions with source pages |
-| 4:30 | Answer multithreading badly | Readiness drops, weak concept appears, revision plan updates |
+| 4:30 | Answer a question badly | Readiness drops, weak concept appears, revision plan updates |
 | 4:50 | Show tests and package structure | Algorithm tests, ArchUnit, image comparison |
 
 Prepare a fallback recording in case the live demo fails.

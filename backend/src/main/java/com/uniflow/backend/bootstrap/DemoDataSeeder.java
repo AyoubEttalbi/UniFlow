@@ -1,6 +1,5 @@
 package com.uniflow.backend.bootstrap;
 
-import com.uniflow.backend.academic.application.AcademicCatalog;
 import com.uniflow.backend.academic.domain.AcademicYear;
 import com.uniflow.backend.academic.domain.Enrollment;
 import com.uniflow.backend.academic.domain.Module;
@@ -40,6 +39,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -82,6 +83,12 @@ public class DemoDataSeeder {
     @Value("${app.demo.password:Demo1234!}")
     private String demoPassword;
 
+    private volatile boolean ready;
+
+    public boolean isReady() {
+        return ready;
+    }
+
     public DemoDataSeeder(
             AcademicYearRepository yearRepository,
             SemesterRepository semesterRepository,
@@ -120,7 +127,12 @@ public class DemoDataSeeder {
 
     @Transactional
     public void seed(UUID schoolId, UUID adminId) {
-        if (!enabled || yearRepository.findBySchoolIdAndLabel(schoolId, YEAR_LABEL).isPresent()) {
+        if (!enabled) {
+            ready = true;
+            return;
+        }
+        if (yearRepository.findBySchoolIdAndLabel(schoolId, YEAR_LABEL).isPresent()) {
+            ready = true;
             return;
         }
         Instant now = clock.instant();
@@ -191,11 +203,16 @@ public class DemoDataSeeder {
     }
 
     private User ensureUser(UUID schoolId, String email, Role role, String firstName, String lastName) {
-        return userRepository.findByEmailIgnoreCase(email).orElseGet(() -> {
-            User user = new User(schoolId, email, passwordEncoder.encode(demoPassword), firstName, lastName);
-            user.addRole(role);
-            return userRepository.save(user);
-        });
+        User existing = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (existing != null) {
+            if (!existing.getSchoolId().equals(schoolId)) {
+                throw new IllegalStateException("Demo account " + email + " belongs to another school");
+            }
+            return existing;
+        }
+        User user = new User(schoolId, email, passwordEncoder.encode(demoPassword), firstName, lastName);
+        user.addRole(role);
+        return userRepository.save(user);
     }
 
     private Module createModule(UUID schoolId, Semester semester, String code, String name, User teacher) {
@@ -228,10 +245,15 @@ public class DemoDataSeeder {
         char letter = (char) ('A' + index);
         String name = "Demo Group " + letter;
         ProjectGroup group = new ProjectGroup(schoolId, project.getId(), name,
-                "DEMO" + letter + "7K9Q", now.plus(java.time.Duration.ofDays(30)), createdBy);
+                "DEMO" + letter + schoolId.toString().substring(0, 4).toUpperCase() + "7K9Q",
+                now.plus(java.time.Duration.ofDays(30)), createdBy);
         group.setStatus(GroupStatus.ACTIVE);
         group.touch(now);
         group = groupRepository.save(group);
+        if (index == 2) {
+            group.touch(now.minus(java.time.Duration.ofDays(21)));
+            groupRepository.save(group);
+        }
 
         GroupMember leaderMember = memberRepository.save(new GroupMember(
                 group.getId(), project.getId(), leader.getId(), GroupRole.LEADER, now));
@@ -261,8 +283,22 @@ public class DemoDataSeeder {
         taskRepository.save(delivery);
 
         if (index <= 1) {
+            implementation.update("Implementation", "Core implementation", memberIds.get(0),
+                    TaskStatus.SUBMITTED, secondProgress, BigDecimal.valueOf(40), BigDecimal.valueOf(12),
+                    implementation.getDueAt(), true, null, now);
+            taskRepository.save(implementation);
             createSubmission(implementation, leader, createdBy, index, now);
         }
+        if (index == 2) {
+            Task requirements = taskRepository.findAllByGroupIdOrderByCreatedAtAsc(group.getId()).stream()
+                    .filter(task -> "Requirements".equals(task.getTitle()))
+                    .findFirst().orElseThrow();
+            requirements.update("Requirements", "Requirements baseline", memberIds.get(0),
+                    TaskStatus.IN_PROGRESS, 25, BigDecimal.valueOf(20), BigDecimal.valueOf(4),
+                    now.minus(java.time.Duration.ofDays(2)), true, null, now);
+            taskRepository.save(requirements);
+        }
+        ready = true;
     }
 
     private Task createTask(ProjectGroup group, String title, String description, int weight, int hours,
@@ -281,6 +317,16 @@ public class DemoDataSeeder {
         }
         byte[] content = ("UniFlow demo submission — " + task.getTitle() + "\n").getBytes(StandardCharsets.UTF_8);
         StoredFile stored = storageService.store("demo-submissions", content);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                        storageService.delete(stored.storageKey());
+                    }
+                }
+            });
+        }
         TaskSubmission submission = submissionRepository.saveAndFlush(new TaskSubmission(task.getId(), student.getId()));
         submission.submit(1, now);
         if (index == 0) {
