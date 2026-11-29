@@ -29,7 +29,11 @@ import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 @Service
@@ -109,7 +113,7 @@ public class GroupService {
                     group.getId(), activityId, principal.userId(), GroupRole.LEADER, now));
         }
         log(principal, group, "GROUP_CREATED", "PROJECT_GROUP", group.getId());
-        return toResponse(group, project.moduleId());
+        return toResponse(group, project.moduleId(), activeMembers(group.getId()));
     }
 
     @Transactional
@@ -141,18 +145,22 @@ public class GroupService {
         }
         ensureGroupHasSpace(project, group);
 
+        boolean needsLeader = memberRepository.countByGroupIdAndRoleAndLeftAtIsNull(
+                group.getId(), GroupRole.LEADER) == 0;
         memberRepository.saveAndFlush(new GroupMember(
-                group.getId(), group.getActivityId(), principal.userId(), GroupRole.MEMBER, now));
+                group.getId(), group.getActivityId(), principal.userId(),
+                needsLeader ? GroupRole.LEADER : GroupRole.MEMBER, now));
         redemptionRepository.saveAndFlush(new InviteRedemption(group.getId(), code, principal.userId(), now));
         group.touch(now);
         groupRepository.saveAndFlush(group);
         log(principal, group, "GROUP_JOINED", "PROJECT_GROUP", group.getId());
-        return toResponse(group, project.moduleId());
+        return toResponse(group, project.moduleId(), activeMembers(group.getId()));
     }
 
     @Transactional
     public GroupResponse activateGroup(SecurityPrincipal principal, UUID groupId) {
-        ProjectGroup group = accessService.requireGroup(groupId);
+        ProjectGroup group = groupRepository.findByIdForUpdate(groupId)
+                .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
         accessService.requireManageGroup(principal, group);
         if (group.getStatus() != GroupStatus.FORMING) {
             throw ApiException.conflict("INVALID_GROUP_STATE", "Only forming groups can be activated");
@@ -170,21 +178,25 @@ public class GroupService {
                 .findProject(principal.schoolId(), group.getActivityId())
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "Project activity not found"));
         log(principal, group, "GROUP_ACTIVATED", "PROJECT_GROUP", group.getId());
-        return toResponse(group, project.moduleId());
+        return toResponse(group, project.moduleId(), activeMembers(group.getId()));
     }
 
     @Transactional
     public void leaveGroup(SecurityPrincipal principal, UUID groupId) {
         ProjectGroup group = accessService.requireGroup(groupId);
         GroupMember member = accessService.requireActiveMember(principal, groupId);
+        boolean wasLeader = member.isLeader();
         Instant now = clock.instant();
         member.leave(now);
         memberRepository.saveAndFlush(member);
 
-        if (member.isLeader()) {
+        if (wasLeader) {
             memberRepository.findAllByGroupIdAndLeftAtIsNullOrderByJoinedAtAsc(groupId).stream()
                     .findFirst()
-                    .ifPresent(newLeader -> newLeader.setRole(GroupRole.LEADER));
+                    .ifPresent(newLeader -> {
+                        newLeader.setRole(GroupRole.LEADER);
+                        memberRepository.saveAndFlush(newLeader);
+                    });
         }
         List<Task> cleared = taskRepository.findByGroupIdAndAssigneeMemberIdAndStatusNotIn(
                 groupId, member.getId(), List.of(TaskStatus.APPROVED));
@@ -216,7 +228,7 @@ public class GroupService {
         ProjectCatalog.ProjectInfo project = projectCatalog
                 .findProject(principal.schoolId(), group.getActivityId())
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "Project activity not found"));
-        return toResponse(group, project.moduleId());
+        return toResponse(group, project.moduleId(), activeMembers(group.getId()));
     }
 
     @Transactional(readOnly = true)
@@ -224,23 +236,50 @@ public class GroupService {
         ProjectCatalog.ProjectInfo project = accessService.requireProject(principal, activityId);
         List<ProjectGroup> groups = accessService.canManageProject(principal, project)
                 ? groupRepository.findAllByActivityIdOrderByCreatedAtAsc(activityId)
-                : memberRepository.findAllByStudentIdAndLeftAtIsNullOrderByJoinedAtAsc(principal.userId()).stream()
+                : groupRepository.findAllById(memberRepository
+                        .findAllByStudentIdAndLeftAtIsNullOrderByJoinedAtAsc(principal.userId()).stream()
                         .filter(member -> member.getActivityId().equals(activityId))
-                        .map(member -> accessService.requireGroup(member.getGroupId()))
-                        .toList();
-        return groups.stream().map(group -> toResponse(group, project.moduleId())).toList();
+                        .map(GroupMember::getGroupId)
+                        .toList());
+        Map<UUID, List<GroupMember>> membersByGroup = memberRepository
+                .findAllByGroupIdInAndLeftAtIsNull(groups.stream().map(ProjectGroup::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(GroupMember::getGroupId));
+        return groups.stream()
+                .map(group -> toResponse(group, project.moduleId(),
+                        membersByGroup.getOrDefault(group.getId(), List.of())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public List<GroupResponse> myGroups(SecurityPrincipal principal) {
-        return memberRepository.findAllByStudentIdAndLeftAtIsNullOrderByJoinedAtAsc(principal.userId()).stream()
-                .map(member -> {
-                    ProjectGroup group = accessService.requireGroup(member.getGroupId());
-                    ProjectCatalog.ProjectInfo project = projectCatalog
-                            .findProject(principal.schoolId(), group.getActivityId())
-                            .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "Project activity not found"));
-                    return toResponse(group, project.moduleId());
-                })
+        List<GroupMember> memberships = memberRepository
+                .findAllByStudentIdAndLeftAtIsNullOrderByJoinedAtAsc(principal.userId());
+        if (memberships.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, ProjectGroup> groups = groupRepository.findAllById(
+                        memberships.stream().map(GroupMember::getGroupId).toList())
+                .stream()
+                .collect(Collectors.toMap(ProjectGroup::getId, Function.identity()));
+        Map<UUID, ProjectCatalog.ProjectInfo> projects = projectCatalog
+                .findProjects(principal.schoolId(),
+                        memberships.stream().map(GroupMember::getActivityId).distinct().toList())
+                .stream()
+                .collect(Collectors.toMap(ProjectCatalog.ProjectInfo::id, Function.identity()));
+        Map<UUID, List<GroupMember>> membersByGroup = memberRepository
+                .findAllByGroupIdInAndLeftAtIsNull(groups.keySet())
+                .stream()
+                .collect(Collectors.groupingBy(GroupMember::getGroupId));
+        return memberships.stream()
+                .map(GroupMember::getGroupId)
+                .distinct()
+                .map(groups::get)
+                .filter(java.util.Objects::nonNull)
+                .map(group -> toResponse(group,
+                        java.util.Optional.ofNullable(projects.get(group.getActivityId()))
+                                .map(ProjectCatalog.ProjectInfo::moduleId).orElse(null),
+                        membersByGroup.getOrDefault(group.getId(), List.of())))
                 .toList();
     }
 
@@ -269,13 +308,13 @@ public class GroupService {
         );
     }
 
-    private GroupResponse toResponse(ProjectGroup group, UUID moduleId) {
-        UUID leaderId = memberRepository.findAllByGroupIdAndLeftAtIsNullOrderByJoinedAtAsc(group.getId()).stream()
+    private GroupResponse toResponse(ProjectGroup group, UUID moduleId, List<GroupMember> members) {
+        UUID leaderId = members.stream()
                 .filter(GroupMember::isLeader)
                 .map(GroupMember::getStudentId)
                 .findFirst()
                 .orElse(null);
-        int memberCount = memberRepository.findAllByGroupIdAndLeftAtIsNullOrderByJoinedAtAsc(group.getId()).size();
+        int memberCount = members.size();
         return new GroupResponse(
                 group.getId(),
                 group.getActivityId(),
@@ -307,6 +346,32 @@ public class GroupService {
         if (count >= project.maxGroupSize()) {
             throw ApiException.conflict("GROUP_FULL", "This group is full");
         }
+    }
+
+    @Transactional(readOnly = true)
+    public GroupResponse resolveInviteCode(SecurityPrincipal principal, String rawCode) {
+        if (!principal.hasRole("STUDENT")) {
+            throw ApiException.forbidden("ACCESS_DENIED", "Only students can join groups by invite code");
+        }
+        String code = rawCode == null ? "" : rawCode.trim().toUpperCase();
+        ProjectGroup group = groupRepository.findByInviteCode(code)
+                .orElseThrow(() -> ApiException.badRequest("INVALID_INVITE_CODE", "Incorrect invite code"));
+        ProjectCatalog.ProjectInfo project = accessService.requireGroupProject(principal, group);
+        if (!academicCatalog.isStudentEnrolled(project.moduleId(), principal.userId())) {
+            throw ApiException.forbidden("ACCESS_DENIED", "You are not enrolled in this module");
+        }
+        Instant now = clock.instant();
+        if (group.getInviteCodeExpiresAt() != null && !group.getInviteCodeExpiresAt().isAfter(now)) {
+            throw ApiException.badRequest("INVITE_CODE_EXPIRED", "This invite code has expired");
+        }
+        if (redemptionRepository.existsByInviteCodeAndStudentId(code, principal.userId())) {
+            throw ApiException.conflict("INVITE_CODE_ALREADY_USED", "You have already used this invite code");
+        }
+        return toResponse(group, project.moduleId(), activeMembers(group.getId()));
+    }
+
+    private List<GroupMember> activeMembers(UUID groupId) {
+        return memberRepository.findAllByGroupIdAndLeftAtIsNullOrderByJoinedAtAsc(groupId);
     }
 
     private String generateInviteCode() {

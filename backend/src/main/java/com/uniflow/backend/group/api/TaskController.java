@@ -4,6 +4,7 @@ import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.group.application.TaskService;
 import com.uniflow.shared.dto.TaskCommentRequest;
 import com.uniflow.shared.dto.TaskCommentResponse;
+import com.uniflow.shared.dto.TaskProgressRequest;
 import com.uniflow.shared.dto.TaskRequest;
 import com.uniflow.shared.dto.TaskResponse;
 import jakarta.validation.Valid;
@@ -11,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -63,6 +65,15 @@ public class TaskController {
             @Valid @RequestBody TaskRequest request
     ) {
         return taskService.updateTask(principal, taskId, request);
+    }
+
+    @PatchMapping("/tasks/{taskId}/progress")
+    public TaskResponse updateProgress(
+            @AuthenticationPrincipal SecurityPrincipal principal,
+            @PathVariable UUID taskId,
+            @Valid @RequestBody TaskProgressRequest request
+    ) {
+        return taskService.updateProgress(principal, taskId, request);
     }
 
     @DeleteMapping("/tasks/{taskId}")

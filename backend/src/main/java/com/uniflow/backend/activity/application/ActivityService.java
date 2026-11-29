@@ -347,7 +347,11 @@ public class ActivityService {
         ActivityAttachment attachment = attachmentRepository.findByIdAndActivityId(attachmentId, activityId)
                 .orElseThrow(() -> ApiException.notFound("ATTACHMENT_NOT_FOUND", "Attachment not found"));
         try {
-            return new DownloadedAttachment(attachment, storageService.load(attachment.getStorageKey()));
+            return new DownloadedAttachment(
+                    attachment.getFileName(),
+                    attachment.getContentType(),
+                    storageService.load(attachment.getStorageKey())
+            );
         } catch (IllegalStateException exception) {
             throw ApiException.notFound("FILE_NOT_FOUND", "The attachment file is no longer available");
         }
@@ -499,6 +503,6 @@ public class ActivityService {
         });
     }
 
-    public record DownloadedAttachment(ActivityAttachment attachment, byte[] content) {
+    public record DownloadedAttachment(String fileName, String contentType, byte[] content) {
     }
 }

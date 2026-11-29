@@ -125,24 +125,14 @@ public class Task {
         this.dueAt = dueAt;
         this.milestone = milestone;
         this.blockedByTaskId = blockedByTaskId;
-        if (status == TaskStatus.COMPLETED || status == TaskStatus.SUBMITTED || status == TaskStatus.APPROVED) {
-            if (completedAt == null) {
-                completedAt = now;
-            }
-            this.progressPercent = 100;
-        } else {
-            completedAt = null;
-        }
-        if (status == TaskStatus.SUBMITTED || status == TaskStatus.APPROVED) {
-            if (submittedAt == null) {
-                submittedAt = now;
-            }
-        }
-        if (status == TaskStatus.APPROVED) {
-            if (approvedAt == null) {
-                approvedAt = now;
-            }
-        }
+        boolean finalized = status == TaskStatus.COMPLETED || status == TaskStatus.SUBMITTED
+                || status == TaskStatus.APPROVED;
+        this.completedAt = finalized ? (completedAt == null ? now : completedAt) : null;
+        this.progressPercent = (short) (finalized ? 100 : progressPercent);
+        this.submittedAt = status == TaskStatus.SUBMITTED || status == TaskStatus.APPROVED
+                ? (submittedAt == null ? now : submittedAt) : null;
+        this.approvedAt = status == TaskStatus.APPROVED
+                ? (approvedAt == null ? now : approvedAt) : null;
     }
 
     public UUID getId() {

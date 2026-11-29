@@ -12,10 +12,12 @@ import com.uniflow.backend.group.domain.TaskComment;
 import com.uniflow.backend.group.domain.TaskStatus;
 import com.uniflow.backend.group.infrastructure.ActivityLogRepository;
 import com.uniflow.backend.group.infrastructure.GroupMemberRepository;
+import com.uniflow.backend.group.infrastructure.ProjectGroupRepository;
 import com.uniflow.backend.group.infrastructure.TaskCommentRepository;
 import com.uniflow.backend.group.infrastructure.TaskRepository;
 import com.uniflow.shared.dto.TaskCommentRequest;
 import com.uniflow.shared.dto.TaskCommentResponse;
+import com.uniflow.shared.dto.TaskProgressRequest;
 import com.uniflow.shared.dto.TaskRequest;
 import com.uniflow.shared.dto.TaskResponse;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,7 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final TaskCommentRepository commentRepository;
     private final GroupMemberRepository memberRepository;
+    private final ProjectGroupRepository groupRepository;
     private final ActivityLogRepository logRepository;
     private final GroupAccessService accessService;
     private final ProjectCatalog projectCatalog;
@@ -43,6 +46,7 @@ public class TaskService {
             TaskRepository taskRepository,
             TaskCommentRepository commentRepository,
             GroupMemberRepository memberRepository,
+            ProjectGroupRepository groupRepository,
             ActivityLogRepository logRepository,
             GroupAccessService accessService,
             ProjectCatalog projectCatalog,
@@ -51,6 +55,7 @@ public class TaskService {
         this.taskRepository = taskRepository;
         this.commentRepository = commentRepository;
         this.memberRepository = memberRepository;
+        this.groupRepository = groupRepository;
         this.logRepository = logRepository;
         this.accessService = accessService;
         this.projectCatalog = projectCatalog;
@@ -75,10 +80,12 @@ public class TaskService {
 
     @Transactional
     public TaskResponse createTask(SecurityPrincipal principal, UUID groupId, TaskRequest request) {
-        ProjectGroup group = accessService.requireGroup(groupId);
+        ProjectGroup group = groupRepository.findByIdForUpdate(groupId)
+                .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
         requireWriteAccess(principal, group);
         requireGroupOpen(group);
         validateRequest(request);
+        requireStatusAllowed(principal, group, parseStatus(request.status()));
 
         Instant now = clock.instant();
         Task task = new Task(
@@ -114,10 +121,15 @@ public class TaskService {
     @Transactional
     public TaskResponse updateTask(SecurityPrincipal principal, UUID taskId, TaskRequest request) {
         Task task = requireTask(taskId);
-        ProjectGroup group = accessService.requireGroup(task.getGroupId());
+        ProjectGroup group = groupRepository.findByIdForUpdate(task.getGroupId())
+                .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
         requireWriteAccess(principal, group);
         requireGroupOpen(group);
         validateRequest(request);
+        requireStatusAllowed(principal, group, parseStatus(request.status()));
+        if (request.version() != null && request.version() != task.getVersion()) {
+            throw ApiException.conflict("STALE_TASK", "The task was changed by another user");
+        }
 
         task.update(
                 request.title().trim(),
@@ -141,7 +153,8 @@ public class TaskService {
     @Transactional
     public void deleteTask(SecurityPrincipal principal, UUID taskId) {
         Task task = requireTask(taskId);
-        ProjectGroup group = accessService.requireGroup(task.getGroupId());
+        ProjectGroup group = groupRepository.findByIdForUpdate(task.getGroupId())
+                .orElseThrow(() -> ApiException.notFound("GROUP_NOT_FOUND", "Group not found"));
         requireWriteAccess(principal, group);
         if (task.getStatus() == TaskStatus.SUBMITTED || task.getStatus() == TaskStatus.APPROVED) {
             throw ApiException.conflict("INVALID_TASK_STATE", "Submitted or approved tasks cannot be deleted");
@@ -180,6 +193,33 @@ public class TaskService {
         ProjectGroup group = accessService.requireGroup(task.getGroupId());
         log(principal, group, "TASK_COMMENT_ADDED", "TASK_COMMENT", comment.getId());
         return toCommentResponse(comment);
+    }
+
+    @Transactional
+    public TaskResponse updateProgress(SecurityPrincipal principal, UUID taskId, TaskProgressRequest request) {
+        Task current = requireTask(taskId);
+        TaskRequest full = new TaskRequest(
+                current.getTitle(),
+                current.getDescription(),
+                current.getAssigneeMemberId(),
+                request.status(),
+                request.progressPercent(),
+                current.getWeight(),
+                current.getEstimatedHours(),
+                current.getDueAt(),
+                current.isMilestone(),
+                current.getBlockedByTaskId(),
+                request.version()
+        );
+        return updateTask(principal, taskId, full);
+    }
+
+    private void requireStatusAllowed(SecurityPrincipal principal, ProjectGroup group, TaskStatus status) {
+        boolean manager = accessService.canManageProject(
+                principal, accessService.requireGroupProject(principal, group));
+        if (status == TaskStatus.APPROVED && !manager) {
+            throw ApiException.forbidden("ACCESS_DENIED", "Only teachers can approve tasks");
+        }
     }
 
     private Task requireTask(UUID taskId) {

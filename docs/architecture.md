@@ -465,7 +465,7 @@ No tracing backend in V1 (no Zipkin/Jaeger) to keep the deployment small.
 | Architecture | ArchUnit | package dependency rules |
 | End-to-end | manual demo script + API smoke tests | login → project → group → task → submission → review → notification |
 
-Coverage targets: algorithms ≥ 90%, overall ≥ 70%. The scaffold already has an integration test that starts PostgreSQL with Testcontainers and verifies the public ping plus anonymous rejection.
+Coverage gate: bundle line ≥ 75% and branch ≥ 50%, enforced by JaCoCo in `mvn verify`. The scaffold already has an integration test that starts PostgreSQL with Testcontainers and verifies the public ping plus anonymous rejection.
 
 ---
 

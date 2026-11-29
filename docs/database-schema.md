@@ -288,7 +288,7 @@ Tracks each student's personal progress and remaining effort on non-group activi
 | `id` | `uuid` | PK |
 | `school_id` | `uuid` | `NOT NULL` FK → `schools` |
 | `activity_id` | `uuid` | `NOT NULL` FK → `activities` (must be type `PROJECT`, enforced in service) |
-| `name` | `varchar(120)` | `NOT NULL`; unique `(activity_id, name)` |
+| `name` | `varchar(120)` | `NOT NULL`; case-insensitive unique `(activity_id, lower(name))` |
 | `invite_code` | `varchar(16)` | `NOT NULL`, unique, uppercase alphanumeric |
 | `invite_code_expires_at` | `timestamptz` | nullable |
 | `status` | `varchar(16)` | `NOT NULL DEFAULT 'FORMING'`, check in `FORMING`, `ACTIVE`, `SUBMITTED`, `ARCHIVED` |
@@ -322,6 +322,19 @@ CREATE UNIQUE INDEX ux_group_one_active_member_per_activity
     WHERE left_at IS NULL;
 ```
 
+#### `group_invite_redemptions`
+
+| Column | Type | Constraints / notes |
+| --- | --- | --- |
+| `id` | `uuid` | PK |
+| `group_id` | `uuid` | `NOT NULL` FK → `project_groups`, `ON DELETE CASCADE` |
+| `invite_code` | `varchar(16)` | `NOT NULL` |
+| `student_id` | `uuid` | `NOT NULL` FK → `users` |
+| `redeemed_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
+| Unique | | `(invite_code, student_id)` — makes a code single-use per student |
+
+This table is an addition beyond the original table list; it enforces the invite-code single-use acceptance criterion without overloading group membership history.
+
 ### 4.5 Tasks, comments, submissions
 
 #### `tasks`
@@ -335,7 +348,7 @@ CREATE UNIQUE INDEX ux_group_one_active_member_per_activity
 | `assignee_member_id` | `uuid` | nullable FK → `group_members`; must belong to the same group (service rule) |
 | `status` | `varchar(16)` | `NOT NULL DEFAULT 'PENDING'`, check in `PENDING`, `IN_PROGRESS`, `COMPLETED`, `SUBMITTED`, `APPROVED` |
 | `progress_percent` | `smallint` | `NOT NULL DEFAULT 0`, check 0–100; lets a task be “50% done” for weighted progress |
-| `weight` | `numeric(5,2)` | `NOT NULL DEFAULT 0`, check `> 0 AND <= 100` |
+| `weight` | `numeric(5,2)` | `NOT NULL`, check `> 0 AND <= 100` |
 | `estimated_hours` | `numeric(6,2)` | `NOT NULL DEFAULT 0`, check `>= 0` |
 | `due_at` | `timestamptz` | nullable |
 | `completed_at` | `timestamptz` | nullable |
@@ -714,14 +727,14 @@ Only the indexes that matter for real query paths are listed; every FK also gets
 | `activities` | `(module_id, due_at) WHERE status = 'PUBLISHED'` | dashboard, calendar, workload |
 | `activities` | `(due_at) WHERE status = 'PUBLISHED'` | global upcoming deadlines |
 | `activity_completions` | `unique (activity_id, student_id)`, `(student_id, status)` | workload remaining hours |
-| `project_groups` | `(activity_id, status)`, `unique (invite_code)` | class overview, join by code |
-| `group_members` | `(student_id)`, `unique (group_id, student_id)` | “my groups”, membership checks |
+| `project_groups` | `(activity_id, status)`, `unique (invite_code)`, `unique (activity_id, lower(name))` | class overview, join by code |
+| `group_members` | `(student_id)`, `(student_id) WHERE left_at IS NULL`, `unique (group_id, student_id)` | “my groups”, membership checks |
 | `group_members` | `unique (group_id) WHERE role = 'LEADER' AND left_at IS NULL` | one leader |
 | `group_members` | `unique (activity_id, student_id) WHERE left_at IS NULL` | one active group per project |
-| `tasks` | `(group_id, status)`, `(assignee_member_id, status)` | progress, member workload |
+| `tasks` | `(group_id, status)`, `(group_id, due_at)`, `(assignee_member_id)`, `(assignee_member_id, status)`, `(blocked_by_task_id)`, `(group_id, is_milestone)` | progress, member workload, heatmap |
 | `tasks` | `(due_at) WHERE status NOT IN ('APPROVED')` | overdue and upcoming work |
 | `tasks` | `(group_id, is_milestone)` | heatmap columns |
-| `task_comments` | `(task_id, created_at)` | task discussion |
+| `task_comments` | `(task_id, created_at) WHERE deleted_at IS NULL`, `(author_id)`, `(parent_comment_id)` | task discussion |
 | `task_submissions` | `unique (task_id)`, `(status, submitted_at)` | review queue |
 | `submission_versions` | `(submission_id, version_no DESC)` | latest version |
 | `evaluations` | `(submission_id)`, `(group_id)`, `(member_id)`, `(evaluator_id)` | feedback history |
@@ -739,7 +752,7 @@ Only the indexes that matter for real query paths are listed; every FK also gets
 | `concept_mastery` | `unique (student_id, module_id, concept)` | weak concepts |
 | `review_cards` | `(student_id, due_at)` | “review today” |
 | `notifications` | `(user_id, read_at, created_at DESC)` | inbox, unread badge |
-| `activity_logs` | `(group_id, created_at DESC)`, `(actor_id, created_at DESC)` | project history, inactivity |
+| `activity_logs` | `(group_id, created_at DESC)`, `(school_id, created_at DESC)`, `(actor_id, created_at DESC)` | project history, inactivity |
 | `audit_logs` | `(actor_id, created_at DESC)`, `(entity_type, entity_id)` | security review |
 
 ---
@@ -870,7 +883,7 @@ The specification's table list is fully covered. These additions are required to
 | `tasks.progress_percent` | Needed to represent “50% done” in the 65% weighted-progress example |
 | `tasks.is_milestone` | Heatmap columns without a separate milestones table |
 | `tasks.blocked_by_task_id` | Health indicator “one task blocks the final submission” |
-| `project_groups.invite_code`, `invite_code_expires_at` | Join-by-code flow |
+| `project_groups.invite_code`, `invite_code_expires_at`, `group_invite_redemptions` | Join-by-code flow with single-use codes |
 | `project_groups.last_activity_at` | Fast inactive-group queries |
 | `activities.allow_student_groups`, `max_group_size` | Per-project group-formation setting |
 | `quizzes.activity_id`, `quizzes.material_version_id`, `questions.source_material_version_id`, `questions.source_page` | Grounding, reproducible citations and exam linkage |

@@ -41,6 +41,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
@@ -210,12 +211,106 @@ class GroupIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void inviteCodeExpiryIsEnforced() throws Exception {
+        UUID moduleId = createStructure(List.of(studentA, studentB));
+        UUID projectId = createPublishedProject(moduleId);
+        MvcResult created = mockMvc.perform(post("/api/v1/projects/{activityId}/groups", projectId)
+                        .header("Authorization", bearer(studentAToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GroupRequest(
+                                "Expired group", Instant.now().minusSeconds(60)))))
+                .andExpect(status().isOk())
+                .andReturn();
+        GroupResponse group = objectMapper.readValue(
+                created.getResponse().getContentAsString(), GroupResponse.class);
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/join", group.id())
+                        .header("Authorization", bearer(studentBToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new JoinGroupRequest(group.inviteCode()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVITE_CODE_EXPIRED"));
+    }
+
+    @Test
+    void leaderIsPromotedWhenLeaderLeaves() throws Exception {
+        UUID moduleId = createStructure(List.of(studentA, studentB));
+        UUID projectId = createPublishedProject(moduleId);
+        GroupResponse group = createGroup(studentAToken, projectId, "Group Leaders");
+        join(studentBToken, group.id(), group.inviteCode());
+
+        mockMvc.perform(post("/api/v1/groups/{groupId}/leave", group.id())
+                        .header("Authorization", bearer(studentAToken)))
+                .andExpect(status().isOk());
+
+        MvcResult membersResult = mockMvc.perform(get("/api/v1/groups/{groupId}/members", group.id())
+                        .header("Authorization", bearer(studentBToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(membersResult.getResponse().getContentAsString())
+                .contains("\"role\":\"LEADER\"")
+                .doesNotContain(studentA.getId().toString());
+    }
+
+    @Test
+    void studentsCannotApproveTasksButCanResolveInviteCodes() throws Exception {
+        UUID moduleId = createStructure(List.of(studentA, studentB));
+        UUID projectId = createPublishedProject(moduleId);
+        GroupResponse group = createGroup(studentAToken, projectId, "Group Roles");
+        TaskResponse task = createTask(teacherToken, group.id(), "Backend", "100", "PENDING", 0);
+
+        mockMvc.perform(put("/api/v1/tasks/{taskId}", task.id())
+                        .header("Authorization", bearer(studentAToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(taskRequest("Backend", "100", "APPROVED", 100))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        mockMvc.perform(post("/api/v1/groups/resolve-invite")
+                        .header("Authorization", bearer(studentBToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new JoinGroupRequest(group.inviteCode()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(group.id().toString()));
+
+        mockMvc.perform(post("/api/v1/groups/resolve-invite")
+                        .header("Authorization", bearer(teacherToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new JoinGroupRequest(group.inviteCode()))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void enrolledNonMemberCannotReadGroup() throws Exception {
+        User outsider = ensureUser("group.enrolled.outsider@uniflow.edu", "STUDENT", "Enrolled", "Outsider");
+        UUID moduleId = createStructure(List.of(studentA, outsider));
+        UUID projectId = createPublishedProject(moduleId);
+        GroupResponse group = createGroup(studentAToken, projectId, "Group Private");
+
+        mockMvc.perform(get("/api/v1/groups/{groupId}", group.id())
+                        .header("Authorization", bearer(login(outsider.getEmail(), TEST_PASSWORD))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+
     private void assertOptimisticLocking(UUID taskId) throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
         try {
-            Future<Integer> first = executor.submit(() -> updateStatus(taskId, "Backend v2"));
-            Future<Integer> second = executor.submit(() -> updateStatus(taskId, "Backend v3"));
+            Future<Integer> first = executor.submit(() -> {
+                start.await();
+                return updateStatus(taskId, "Backend v2");
+            });
+            Future<Integer> second = executor.submit(() -> {
+                start.await();
+                return updateStatus(taskId, "Backend v3");
+            });
+            start.countDown();
             assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(200, 409);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(exception);
         } finally {
             executor.shutdownNow();
         }
@@ -269,6 +364,7 @@ class GroupIntegrationTest {
                 BigDecimal.ONE,
                 Instant.now().plus(5, ChronoUnit.DAYS),
                 false,
+                null,
                 null
         );
     }

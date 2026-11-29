@@ -82,8 +82,12 @@ public class GroupAccessService {
         if (!group.getSchoolId().equals(principal.schoolId())) {
             throw ApiException.forbidden("ACCESS_DENIED", "You cannot access this group");
         }
-        return projectCatalog.findProject(principal.schoolId(), group.getActivityId())
+        ProjectCatalog.ProjectInfo project = projectCatalog.findProject(principal.schoolId(), group.getActivityId())
                 .orElseThrow(() -> ApiException.notFound("PROJECT_NOT_FOUND", "Project activity not found"));
+        if (!"PUBLISHED".equals(project.status())) {
+            throw ApiException.badRequest("PROJECT_NOT_AVAILABLE", "Only published projects accept groups");
+        }
+        return project;
     }
 
     public void requireViewGroup(SecurityPrincipal principal, ProjectGroup group) {

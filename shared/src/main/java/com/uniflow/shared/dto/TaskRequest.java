@@ -14,6 +14,7 @@ public record TaskRequest(
         BigDecimal estimatedHours,
         Instant dueAt,
         Boolean milestone,
-        UUID blockedByTaskId
+        UUID blockedByTaskId,
+        Long version
 ) {
 }
