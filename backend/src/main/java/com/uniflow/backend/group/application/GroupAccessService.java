@@ -139,6 +139,20 @@ public class GroupAccessService {
                 .getId();
     }
 
+    public UUID requireStudentIdForMember(UUID groupId, UUID memberId) {
+        if (memberId == null) {
+            return null;
+        }
+        return memberRepository.findByIdAndGroupId(memberId, groupId)
+                .filter(member -> member.getLeftAt() == null)
+                .orElseThrow(() -> ApiException.badRequest("INVALID_MEMBER", "Member is not active in this group"))
+                .getStudentId();
+    }
+
+    public UUID requireSchoolIdForGroup(UUID groupId) {
+        return requireGroup(groupId).getSchoolId();
+    }
+
     public UUID requireTaskInGroup(UUID groupId, UUID taskId) {
         if (taskId == null) {
             return null;

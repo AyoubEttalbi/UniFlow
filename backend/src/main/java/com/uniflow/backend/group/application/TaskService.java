@@ -2,6 +2,7 @@ package com.uniflow.backend.group.application;
 
 import com.uniflow.backend.activity.application.ProjectCatalog;
 import com.uniflow.backend.common.error.ApiException;
+import com.uniflow.backend.common.event.TaskAssignedEvent;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.group.domain.ActivityLog;
 import com.uniflow.backend.group.domain.GroupMember;
@@ -20,6 +21,7 @@ import com.uniflow.shared.dto.TaskCommentResponse;
 import com.uniflow.shared.dto.TaskProgressRequest;
 import com.uniflow.shared.dto.TaskRequest;
 import com.uniflow.shared.dto.TaskResponse;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +42,7 @@ public class TaskService {
     private final ActivityLogRepository logRepository;
     private final GroupAccessService accessService;
     private final ProjectCatalog projectCatalog;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public TaskService(
@@ -50,6 +53,7 @@ public class TaskService {
             ActivityLogRepository logRepository,
             GroupAccessService accessService,
             ProjectCatalog projectCatalog,
+            ApplicationEventPublisher eventPublisher,
             Clock clock
     ) {
         this.taskRepository = taskRepository;
@@ -59,6 +63,7 @@ public class TaskService {
         this.logRepository = logRepository;
         this.accessService = accessService;
         this.projectCatalog = projectCatalog;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -115,6 +120,7 @@ public class TaskService {
         task = taskRepository.saveAndFlush(task);
         validateWeightsIfActive(group);
         log(principal, group, "TASK_CREATED", "TASK", task.getId());
+        publishAssignment(group, task, now);
         return toResponse(task);
     }
 
@@ -130,6 +136,7 @@ public class TaskService {
         if (request.version() != null && request.version() != task.getVersion()) {
             throw ApiException.conflict("STALE_TASK", "The task was changed by another user");
         }
+        UUID previousAssignee = task.getAssigneeMemberId();
 
         task.update(
                 request.title().trim(),
@@ -147,6 +154,10 @@ public class TaskService {
         task = taskRepository.saveAndFlush(task);
         validateWeightsIfActive(group);
         log(principal, group, "TASK_UPDATED", "TASK", task.getId());
+        if (task.getAssigneeMemberId() != null
+                && !task.getAssigneeMemberId().equals(previousAssignee)) {
+            publishAssignment(group, task, clock.instant());
+        }
         return toResponse(task);
     }
 
@@ -345,6 +356,16 @@ public class TaskService {
                 comment.getBody(),
                 comment.getCreatedAt()
         );
+    }
+
+    private void publishAssignment(ProjectGroup group, Task task, Instant at) {
+        UUID assigneeUserId = accessService.requireStudentIdForMember(group.getId(), task.getAssigneeMemberId());
+        if (assigneeUserId == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new TaskAssignedEvent(
+                group.getSchoolId(), task.getId(), group.getId(), task.getTitle(),
+                assigneeUserId, task.getDueAt(), at));
     }
 
     private void log(SecurityPrincipal principal, ProjectGroup group, String action,

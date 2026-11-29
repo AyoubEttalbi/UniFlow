@@ -28,6 +28,8 @@ import com.uniflow.shared.dto.MemberContributionResponse;
 import com.uniflow.shared.dto.LoginRequest;
 import com.uniflow.shared.dto.MaterialResponse;
 import com.uniflow.shared.dto.MaterialVersionResponse;
+import com.uniflow.shared.dto.NotificationEvent;
+import com.uniflow.shared.dto.NotificationResponse;
 import com.uniflow.shared.dto.PageResponse;
 import com.uniflow.shared.dto.PlannerDashboardResponse;
 import com.uniflow.shared.dto.PlannerModule;
@@ -40,7 +42,11 @@ import com.uniflow.shared.dto.ReviewRequest;
 import com.uniflow.shared.dto.SubmissionQueueItem;
 import com.uniflow.shared.dto.SubmissionVersionResponse;
 import com.uniflow.shared.dto.RefreshRequest;
+import com.uniflow.shared.dto.StudyDay;
+import com.uniflow.shared.dto.StudyPlanCollision;
+import com.uniflow.shared.dto.StudyPlanResponse;
 import com.uniflow.shared.dto.TokenResponse;
+import com.uniflow.shared.dto.UnreadCountResponse;
 import com.uniflow.shared.dto.TaskProgressRequest;
 import com.uniflow.shared.dto.TaskRequest;
 import com.uniflow.shared.dto.TaskResponse;
@@ -146,6 +152,9 @@ public class UniFlowDesktopApp extends Application {
     private final AtomicLong intelligenceRequestSeq = new AtomicLong();
     private final AtomicLong examRequestSeq = new AtomicLong();
     private final AtomicLong examVersionRequestSeq = new AtomicLong();
+    private final AtomicLong notificationRequestSeq = new AtomicLong();
+    private final AtomicLong scheduleRequestSeq = new AtomicLong();
+    private volatile NotificationWebSocketClient notificationSocket;
     private volatile boolean sessionExpired;
     private UserSummary currentUser;
     private TabPane tabs;
@@ -158,6 +167,17 @@ public class UniFlowDesktopApp extends Application {
     private TableView<WorkloadItem> upcomingTable;
     private TableView<WorkloadItem> overdueTable;
     private Label dashboardStatus;
+
+    private Label unreadBadge;
+    private ComboBox<String> notificationFilter;
+    private TableView<NotificationResponse> notificationTable;
+    private Label notificationStatus;
+    private int notificationPage;
+    private int notificationTotalPages;
+
+    private TableView<StudyDay> scheduleTable;
+    private Label scheduleStatus;
+    private Label scheduleSummary;
 
     private ComboBox<PlannerModule> moduleFilter;
     private ComboBox<String> typeFilter;
@@ -377,6 +397,8 @@ public class UniFlowDesktopApp extends Application {
                 new Tab("Groups", buildGroupsTab()),
                 new Tab("Calendar", buildCalendarTab()),
                 new Tab("Exam Coach", buildExamTab()),
+                new Tab("Notifications", buildNotificationsTab()),
+                new Tab("Scheduler", buildSchedulerTab()),
                 new Tab("Account", buildAccountTab())
         );
         root.setCenter(tabs);
@@ -390,6 +412,8 @@ public class UniFlowDesktopApp extends Application {
         loadActivities(0);
         loadProjects();
         loadCalendar();
+        loadUnreadCount();
+        startNotifications();
     }
 
     private HBox buildHeader() {
@@ -406,11 +430,19 @@ public class UniFlowDesktopApp extends Application {
                 + " · " + String.join(", ", currentUser.roles()));
         user.getStyleClass().add("app-user");
 
+        Button notificationButton = new Button("Notifications");
+        notificationButton.getStyleClass().add("secondary");
+        notificationButton.setOnAction(e -> selectTab("Notifications"));
+        unreadBadge = new Label("0");
+        unreadBadge.getStyleClass().add("unread-badge");
+        HBox notificationBox = new HBox(6, notificationButton, unreadBadge);
+        notificationBox.setAlignment(Pos.CENTER_LEFT);
+
         Button logout = new Button("Log out");
         logout.getStyleClass().add("secondary");
         logout.setOnAction(e -> logout());
 
-        HBox header = new HBox(12, brandBox, spacer, user, logout);
+        HBox header = new HBox(12, brandBox, spacer, notificationBox, user, logout);
         header.setAlignment(Pos.CENTER_LEFT);
         header.getStyleClass().add("app-header");
         return header;
@@ -1885,6 +1917,230 @@ public class UniFlowDesktopApp extends Application {
         return root;
     }
 
+    private VBox buildNotificationsTab() {
+        Label title = new Label("Notifications");
+        title.getStyleClass().add("section-title");
+
+        notificationFilter = new ComboBox<>(FXCollections.observableArrayList("All", "Unread"));
+        notificationFilter.setValue("All");
+        notificationTable = new TableView<>();
+        notificationTable.setPlaceholder(new Label("No notifications yet"));
+        notificationTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        notificationTable.getColumns().add(column("Type", NotificationResponse::type));
+        notificationTable.getColumns().add(column("Title", NotificationResponse::title));
+        notificationTable.getColumns().add(column("Message", NotificationResponse::body));
+        notificationTable.getColumns().add(column("Received", notification -> formatInstant(notification.createdAt())));
+        notificationTable.getColumns().add(column("Read", notification -> notification.read() ? "Yes" : "No"));
+
+        Button refresh = new Button("Refresh");
+        refresh.getStyleClass().add("secondary");
+        refresh.setOnAction(e -> loadNotifications(notificationPage));
+        Button markRead = new Button("Mark selected as read");
+        markRead.getStyleClass().add("primary");
+        markRead.setOnAction(e -> markSelectedNotificationRead());
+        Button previous = new Button("Previous");
+        previous.setOnAction(e -> loadNotifications(Math.max(0, notificationPage - 1)));
+        Button next = new Button("Next");
+        next.setOnAction(e -> loadNotifications(notificationPage + 1));
+        notificationStatus = metricValue();
+        HBox pager = new HBox(8, previous, notificationStatus, next);
+        pager.setAlignment(Pos.CENTER_LEFT);
+        HBox actions = new HBox(10, refresh, markRead, pager);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        VBox content = new VBox(12, title, notificationFilter, actions, notificationTable);
+        VBox.setVgrow(notificationTable, Priority.ALWAYS);
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("scroll-pane");
+        VBox root = new VBox(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        return root;
+    }
+
+    private VBox buildSchedulerTab() {
+        Label title = new Label("Smart Scheduler");
+        title.getStyleClass().add("section-title");
+
+        scheduleTable = new TableView<>();
+        scheduleTable.setPlaceholder(new Label("No study plan available"));
+        scheduleTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        scheduleTable.getColumns().add(column("Date", day -> day.date().toString()));
+        scheduleTable.getColumns().add(column("Capacity", day -> formatHours(day.capacityHours())));
+        scheduleTable.getColumns().add(column("Planned", day -> formatHours(day.plannedHours())));
+        scheduleTable.getColumns().add(column("Items", day -> day.items().stream()
+                .map(item -> item.title() + " (" + formatHours(item.hours()) + ")")
+                .collect(Collectors.joining("; "))));
+        scheduleSummary = metricValue();
+        scheduleStatus = metricValue();
+
+        Button refresh = new Button("Generate plan");
+        refresh.getStyleClass().add("primary");
+        refresh.setOnAction(e -> loadSchedule());
+        HBox actions = new HBox(10, refresh, scheduleSummary);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        VBox content = new VBox(12, title, actions, scheduleTable, scheduleStatus);
+        VBox.setVgrow(scheduleTable, Priority.ALWAYS);
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("scroll-pane");
+        VBox root = new VBox(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        return root;
+    }
+
+    private <T> TableColumn<T, String> column(String name, java.util.function.Function<T, String> value) {
+        TableColumn<T, String> result = new TableColumn<>(name);
+        result.setCellValueFactory(data -> new ReadOnlyStringWrapper(value.apply(data.getValue())));
+        return result;
+    }
+
+    private void selectTab(String title) {
+        if (tabs == null) {
+            return;
+        }
+        tabs.getTabs().stream()
+                .filter(tab -> title.equals(tab.getText()))
+                .findFirst()
+                .ifPresent(tab -> tabs.getSelectionModel().select(tab));
+    }
+
+    private void loadUnreadCount() {
+        long requestId = notificationRequestSeq.incrementAndGet();
+        sendAsync(
+                () -> authRequest("/api/v1/notifications/unread-count").GET().build(),
+                new TypeReference<UnreadCountResponse>() {
+                },
+                count -> Platform.runLater(() -> {
+                    if (requestId == notificationRequestSeq.get()) {
+                        updateUnreadBadge(count.unread());
+                    }
+                }),
+                this::showError
+        );
+    }
+
+    private void updateUnreadBadge(long count) {
+        if (unreadBadge == null) {
+            return;
+        }
+        unreadBadge.setText(count > 99 ? "99+" : String.valueOf(count));
+        unreadBadge.setVisible(count > 0);
+        unreadBadge.setManaged(count > 0);
+    }
+
+    private void loadNotifications(int page) {
+        long requestId = notificationRequestSeq.incrementAndGet();
+        int safePage = Math.max(page, 0);
+        String unreadOnly = notificationFilter != null && "Unread".equals(notificationFilter.getValue())
+                ? "true"
+                : "false";
+        sendAsync(
+                () -> authRequest("/api/v1/notifications?unreadOnly=" + unreadOnly
+                        + "&page=" + safePage + "&size=" + PAGE_SIZE).GET().build(),
+                new TypeReference<PageResponse<NotificationResponse>>() {
+                },
+                response -> Platform.runLater(() -> {
+                    if (requestId != notificationRequestSeq.get()) {
+                        return;
+                    }
+                    notificationPage = response.page();
+                    notificationTotalPages = response.totalPages();
+                    notificationTable.setItems(FXCollections.observableArrayList(response.content()));
+                    notificationStatus.setText("Page " + (response.page() + 1) + " / "
+                            + Math.max(1, response.totalPages()) + " · " + response.totalElements() + " total");
+                    loadUnreadCount();
+                }),
+                this::showError
+        );
+    }
+
+    private void markSelectedNotificationRead() {
+        NotificationResponse selected = notificationTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            showError("Select a notification first.");
+            return;
+        }
+        sendWithRetry(() -> authRequest("/api/v1/notifications/" + selected.id() + "/read")
+                .POST(HttpRequest.BodyPublishers.noBody()).build())
+                .whenComplete((response, error) -> Platform.runLater(() -> {
+                    if (error != null) {
+                        showError(describe(error));
+                        return;
+                    }
+                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                        showError(extractErrorMessage(response));
+                        return;
+                    }
+                    loadNotifications(notificationPage);
+                }));
+    }
+
+    private void loadSchedule() {
+        long requestId = scheduleRequestSeq.incrementAndGet();
+        String baseQuery = "/api/v1/planner/schedule?hoursPerDay=4&days=7";
+        PlannerModule selectedModule = moduleFilter == null ? null : moduleFilter.getValue();
+        String query = selectedModule == null
+                ? baseQuery
+                : baseQuery + "&moduleId=" + encode(selectedModule.id().toString());
+        sendAsync(
+                () -> authRequest(query).GET().build(),
+                new TypeReference<StudyPlanResponse>() {
+                },
+                plan -> Platform.runLater(() -> {
+                    if (requestId != scheduleRequestSeq.get()) {
+                        return;
+                    }
+                    scheduleTable.setItems(FXCollections.observableArrayList(plan.days()));
+                    StringBuilder summary = new StringBuilder("Planned ")
+                            .append(formatHours(plan.totalPlannedHours())).append(" of ")
+                            .append(formatHours(plan.totalRequiredHours()));
+                    if (!plan.collisions().isEmpty()) {
+                        String collisions = plan.collisions().stream()
+                                .map(this::describeCollision)
+                                .collect(Collectors.joining("; "));
+                        summary.append(" · Collisions: ").append(collisions);
+                    }
+                    scheduleSummary.setText(summary.toString());
+                    scheduleStatus.setText("Plan for " + plan.startDate() + " · " + plan.daysRequested() + " days");
+                }),
+                this::showError
+        );
+    }
+
+    private String describeCollision(StudyPlanCollision collision) {
+        return collision.title() + " (" + collision.reason() + ", "
+                + formatHours(collision.unplannedHours()) + " unplanned)";
+    }
+
+    private void startNotifications() {
+        stopNotifications();
+        if (currentTokens == null) {
+            return;
+        }
+        notificationSocket = new NotificationWebSocketClient(
+                API_BASE,
+                currentTokens.accessToken(),
+                objectMapper,
+                event -> Platform.runLater(() -> {
+                    updateUnreadBadge(Long.MAX_VALUE);
+                    loadUnreadCount();
+                    loadNotifications(notificationPage);
+                }),
+                () -> Platform.runLater(this::loadUnreadCount)
+        );
+        notificationSocket.start();
+    }
+
+    private void stopNotifications() {
+        NotificationWebSocketClient client = notificationSocket;
+        notificationSocket = null;
+        if (client != null) {
+            client.stop();
+        }
+    }
+
     private VBox buildAccountTab() {
         Label title = new Label("Account");
         title.getStyleClass().add("section-title");
@@ -2442,6 +2698,10 @@ public class UniFlowDesktopApp extends Application {
                     return currentTokens;
                 }
                 currentTokens = refreshed;
+                NotificationWebSocketClient client = notificationSocket;
+                if (client != null) {
+                    client.updateToken(refreshed.accessToken());
+                }
                 return refreshed;
             } catch (ApiCallException exception) {
                 throw exception;
@@ -2461,6 +2721,10 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void logout() {
+        stopNotifications();
+        if (unreadBadge != null) {
+            updateUnreadBadge(0);
+        }
         if (currentTokens != null && currentTokens.refreshToken() != null) {
             try {
                 String payload = objectMapper.writeValueAsString(new RefreshRequest(currentTokens.refreshToken()));

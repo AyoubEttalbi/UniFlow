@@ -1,7 +1,7 @@
 # UniFlow — Database Schema Design
 
 **Engine:** PostgreSQL 16 · **Migrations:** Flyway · **Access:** Spring Data JPA
-**Status:** target schema; migrations V1, V2, V2.1, V3, V4, V5 and V6 implement 35 of 37 tables (only `notification_preferences`/`audit_logs` remain for M7) · **Last updated:** 2026-11-29
+**Status:** target schema; migrations V1, V2, V2.1, V3, V4, V5, V6 and V7 implement all 37 tables · **Last updated:** 2026-11-29
 
 ---
 
@@ -667,6 +667,8 @@ Generated question bank persisted with `APPROVED` status by the generating teach
 | `read_at` | `timestamptz` | nullable |
 | `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 | `expires_at` | `timestamptz` | nullable |
+| `deliver_at` | `timestamptz` | `NOT NULL DEFAULT now()`; deferral for quiet hours |
+| `dedup_key` | `varchar(200)` | nullable; unique with `(user_id, type)` when present |
 
 #### `notification_preferences`
 
@@ -752,8 +754,11 @@ Only the indexes that matter for real query paths are listed; every FK also gets
 | `concept_mastery` | `unique (student_id, module_id, concept)` | weak concepts |
 | `review_cards` | `(student_id, due_at)` | “review today” |
 | `notifications` | `(user_id, read_at, created_at DESC)` | inbox, unread badge |
+| `notifications` | `(user_id, deliver_at, created_at DESC)` | deferred delivery visibility |
+| `notifications` | `unique (user_id, type, dedup_key) WHERE dedup_key IS NOT NULL` | notification dedup |
+| `notification_preferences` | `(timezone) WHERE quiet_hours_start IS NOT NULL` | quiet-hours policy lookup |
 | `activity_logs` | `(group_id, created_at DESC)`, `(school_id, created_at DESC)`, `(actor_id, created_at DESC)` | project history, inactivity |
-| `audit_logs` | `(actor_id, created_at DESC)`, `(entity_type, entity_id)` | security review |
+| `audit_logs` | `(school_id, created_at DESC)`, `(actor_id, created_at DESC)`, `(entity_type, entity_id)` | security review |
 
 M5 heatmap and contribution queries reuse the batched `...In(...)` paths above; at pilot scale (8 groups × 6 milestones) the query-count test bounds them at 15 statements, so no additional index was added. Revisit `tasks (group_id, created_at)` and `group_members (group_id, joined_at)` after an `EXPLAIN ANALYZE` on a larger dataset.
 

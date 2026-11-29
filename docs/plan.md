@@ -1,7 +1,7 @@
 # UniFlow — Implementation Plan
 
 **Goal:** deliver a demo-ready, tested, full-Java academic platform in 8 weeks, with Group Intelligence as the protected differentiator.
-**Baseline:** milestones M0–M6 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions, teacher workspace, group intelligence and Exam Coach).
+**Baseline:** milestones M0–M7 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions, teacher workspace, group intelligence, Exam Coach, scheduler, notifications, WebSocket and hardening).
 **Working assumption:** one developer, 15–20 focused hours per week. If you have more time, pull work forward; if less, follow the cut list in §7.
 
 ---
@@ -216,7 +216,7 @@
 
 ---
 
-### M7 — Smart features, notifications, hardening
+### M7 — Smart features, notifications, hardening (done)
 
 **Goal:** the “wow” polish and the non-functional requirements.
 
@@ -275,7 +275,7 @@
 | 4 (done) | M4 | Teacher workspace, submissions, review |
 | 5 (done) | M5 | Contribution, health, risk, heatmap |
 | 6 (done) | M6 | PDF ingestion, quizzes, SM-2, mastery, readiness |
-| 7 | M7 | Scheduler, notifications, WebSocket, hardening |
+| 7 (done) | M7 | Scheduler, notifications, WebSocket, hardening |
 | 8 | M8 | Tests, seed data, docs, demo, pilot |
 
 If Exam Coach slips, ship quizzes + SM-2 and drop the grounded assistant. Contribution, health and risk are already shipped and are not on the cut list.
@@ -399,11 +399,10 @@ Prepare a fallback recording in case the live demo fails.
 
 ---
 
-## 11. Next actions (start of M7)
+## 11. Next actions (start of M8)
 
-1. Add `V7__notification_delivery_and_audit.sql` for notification preferences and append-only audit logs.
-2. Build the deadline scan and event-driven notification engine with quiet hours and muted types.
-3. Add WebSocket push with JWT handshake, heartbeat, reconnect and unread badge.
-4. Implement the smart scheduler with priority score, feasible weekly plan and collision detection.
-5. Run the security sweep (rate limiting, upload hardening, permission matrix) and index review.
-6. Add unit/integration tests, docs update, five reviews, fixes, then commit and push M7.
+1. Add end-to-end smoke tests for the demo path and seed a realistic dataset (year, semester, modules, groups, tasks, submissions).
+2. Finalize Docker images and Compose with backup/restore instructions.
+3. Refresh README with demo accounts, architecture diagram, image-size table and recorded demo.
+4. Prepare the pilot checklist for 20–30 classmates.
+5. Add unit/integration tests, docs update, five reviews, fixes, then commit and push M8.

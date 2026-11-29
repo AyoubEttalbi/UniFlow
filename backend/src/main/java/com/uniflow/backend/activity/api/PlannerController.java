@@ -1,10 +1,12 @@
 package com.uniflow.backend.activity.api;
 
 import com.uniflow.backend.activity.application.PlannerService;
+import com.uniflow.backend.activity.application.StudySchedulerService;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.shared.dto.CalendarEvent;
 import com.uniflow.shared.dto.PlannerDashboardResponse;
 import com.uniflow.shared.dto.PlannerModule;
+import com.uniflow.shared.dto.StudyPlanResponse;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -25,9 +28,11 @@ import java.util.UUID;
 public class PlannerController {
 
     private final PlannerService plannerService;
+    private final StudySchedulerService studySchedulerService;
 
-    public PlannerController(PlannerService plannerService) {
+    public PlannerController(PlannerService plannerService, StudySchedulerService studySchedulerService) {
         this.plannerService = plannerService;
+        this.studySchedulerService = studySchedulerService;
     }
 
     @GetMapping("/dashboard")
@@ -38,6 +43,16 @@ public class PlannerController {
     @GetMapping("/modules")
     public List<PlannerModule> modules(@AuthenticationPrincipal SecurityPrincipal principal) {
         return plannerService.myModules(principal);
+    }
+
+    @GetMapping("/schedule")
+    public StudyPlanResponse schedule(
+            @AuthenticationPrincipal SecurityPrincipal principal,
+            @RequestParam(defaultValue = "4") BigDecimal hoursPerDay,
+            @RequestParam(defaultValue = "7") int days,
+            @RequestParam(required = false) UUID moduleId
+    ) {
+        return studySchedulerService.plan(principal, hoursPerDay, days, moduleId);
     }
 
     @GetMapping("/calendar")

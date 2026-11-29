@@ -1,6 +1,7 @@
 package com.uniflow.backend.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.uniflow.backend.identity.security.AuthRateLimitFilter;
 import com.uniflow.backend.identity.security.JwtAuthenticationFilter;
 import com.uniflow.shared.dto.ApiError;
 import jakarta.servlet.http.HttpServletResponse;
@@ -31,15 +32,18 @@ public class SecurityConfig {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final AuthRateLimitFilter authRateLimitFilter;
 
     public SecurityConfig(
             ObjectMapper objectMapper,
             Clock clock,
-            JwtAuthenticationFilter jwtAuthenticationFilter
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            AuthRateLimitFilter authRateLimitFilter
     ) {
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.authRateLimitFilter = authRateLimitFilter;
     }
 
     @Bean
@@ -63,10 +67,12 @@ public class SecurityConfig {
                                 "/api/v1/ping",
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
-                                "/api/v1/auth/logout"
+                                "/api/v1/auth/logout",
+                                "/ws/notifications"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(authRateLimitFilter, JwtAuthenticationFilter.class)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)

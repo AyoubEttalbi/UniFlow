@@ -1,6 +1,8 @@
 package com.uniflow.backend.identity.application;
 
 import com.uniflow.backend.common.error.ApiException;
+import com.uniflow.backend.common.port.AuditPort;
+import com.uniflow.backend.common.security.RequestContext;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.identity.domain.User;
 import com.uniflow.backend.identity.domain.UserStatus;
@@ -24,17 +26,20 @@ public class AuthService {
     private final TokenService tokenService;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
+    private final AuditPort auditPort;
 
     public AuthService(
             UserRepository userRepository,
             TokenService tokenService,
             PasswordEncoder passwordEncoder,
-            Clock clock
+            Clock clock,
+            AuditPort auditPort
     ) {
         this.userRepository = userRepository;
         this.tokenService = tokenService;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
+        this.auditPort = auditPort;
     }
 
     @Transactional
@@ -52,6 +57,8 @@ public class AuthService {
 
         user.setLastLoginAt(clock.instant());
         userRepository.save(user);
+        auditPort.record(user.getSchoolId(), user.getId(), "LOGIN", "USER", user.getId(),
+                RequestContext.clientIp(), RequestContext.userAgent(), null);
 
         return tokenService.createTokens(user);
     }

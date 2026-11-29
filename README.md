@@ -8,7 +8,7 @@
 ![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-> **Status:** milestones M0–M6 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace, group intelligence and Exam Coach.
+> **Status:** milestones M0–M7 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace, group intelligence, Exam Coach, smart scheduler, notification engine, WebSocket and hardening.
 
 ---
 
@@ -20,7 +20,7 @@ Academic work is fragmented across modules, WhatsApp groups, Moodle and classroo
 - **Group intelligence** — weighted progress, effort-weighted verified contribution, health flags with plain-language explanations, pace-based risk prediction and a class heatmap.
 - **Teacher workspace** — class overview, at-risk list, inactive-student detection, submission review with versions and feedback history, and the groups × milestones heatmap.
 - **Exam Coach** — upload course PDFs, extract page-aware text, generate TF-IDF-grounded quizzes, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
-- **Notifications** — basic activity inbox today; urgency-aware, preference-driven WebSocket delivery is planned for M7.
+- **Notifications** — urgency-aware inbox with quiet hours, muted types, dedup, deadline scan, and raw WebSocket push with desktop reconnect.
 
 The complete specification is in the root `UniFlow – Intelligent Academic Command Center.md` file.
 
@@ -148,7 +148,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 
 | Document | Contents |
 | --- | --- |
-| [docs/database-schema.md](docs/database-schema.md) | 37-table target schema (35 tables migrated in M0–M6), ERDs, indexes, constraints, formulas, migration strategy |
+| [docs/database-schema.md](docs/database-schema.md) | 37-table target schema (all 37 tables migrated in M0–M7), ERDs, indexes, constraints, formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
 | [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
 
@@ -163,7 +163,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 - **M4 — Teacher workspace (done):** submissions, versions, review workflow, grades, peer reviews, class overview, announcements.
 - **M5 — Group intelligence (done):** contribution, health, risk prediction, heatmap, anonymized peer reviews.
 - **M6 — Exam Coach (done):** PDF ingestion, TF-IDF quizzes, SM-2, mastery, readiness, grounded assistant.
-- **M7 — Smart features:** scheduler, notification engine, WebSocket, hardening.
+- **M7 — Smart features (done):** deadline scan, quiet hours, muted types, dedup, raw WebSocket push, smart scheduler, rate limiting, upload hardening, audit logs, permission sweep.
 - **M8 — Testing and delivery:** seed data, end-to-end tests, demo, pilot.
 
 The detailed plan, cut list and definition of done are in [docs/plan.md](docs/plan.md).
