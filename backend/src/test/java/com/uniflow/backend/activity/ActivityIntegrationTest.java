@@ -2,6 +2,8 @@ package com.uniflow.backend.activity;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.uniflow.backend.academic.domain.School;
+import com.uniflow.backend.academic.infrastructure.SchoolRepository;
 import com.uniflow.backend.identity.domain.User;
 import com.uniflow.backend.identity.infrastructure.RoleRepository;
 import com.uniflow.backend.identity.infrastructure.UserRepository;
@@ -85,6 +87,9 @@ class ActivityIntegrationTest {
 
     @Autowired
     EntityManagerFactory entityManagerFactory;
+
+    @Autowired
+    SchoolRepository schoolRepository;
 
     private UUID schoolId;
     private User teacher;
@@ -230,6 +235,17 @@ class ActivityIntegrationTest {
                         .header("Authorization", bearer(studentToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1));
+
+        mockMvc.perform(get("/api/v1/activities")
+                        .param("moduleId", moduleId.toString())
+                        .param("type", "TD")
+                        .param("q", "network")
+                        .param("from", now.toString())
+                        .param("to", now.plus(2, ChronoUnit.DAYS).toString())
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].title").value("Network TD"));
 
         mockMvc.perform(get("/api/v1/activities")
                         .param("from", now.plus(2, ChronoUnit.DAYS).toString())
@@ -417,6 +433,18 @@ class ActivityIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_FILE_TYPE"));
 
+        MockMultipartFile spoofed = new MockMultipartFile(
+                "file",
+                "fake.pdf",
+                "application/pdf",
+                "this is not a pdf".getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/v1/activities/{activityId}/attachments", activity.id())
+                        .file(spoofed)
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_FILE_TYPE"));
+
         mockMvc.perform(delete("/api/v1/activities/{activityId}/attachments/{attachmentId}",
                                 activity.id(), attachment.id())
                         .header("Authorization", bearer(teacherToken)))
@@ -470,6 +498,24 @@ class ActivityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unread").value(0));
 
+        User otherStudent = createStudent("notification-other");
+        String otherStudentToken = login(otherStudent.getEmail(), TEST_PASSWORD);
+        mockMvc.perform(post("/api/v1/modules/{moduleId}/enrollments", moduleId)
+                        .header("Authorization", bearer(teacherToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new EnrollStudentRequest(otherStudent.getId()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/notifications")
+                        .header("Authorization", bearer(otherStudentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+
+        mockMvc.perform(post("/api/v1/notifications/{notificationId}/read", notificationId)
+                        .header("Authorization", bearer(otherStudentToken)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_NOT_FOUND"));
+
         mockMvc.perform(get("/api/v1/notifications")
                         .param("unreadOnly", "true")
                         .header("Authorization", bearer(studentToken)))
@@ -488,6 +534,10 @@ class ActivityIntegrationTest {
         createPublishedActivity(moduleId, "TP", "AI TP", now.plus(2, ChronoUnit.DAYS), "3", "20", null);
         createPublishedActivity(moduleId, "PROJECT", "Java project", now.plus(5, ChronoUnit.DAYS), "12", "40", null);
         createPublishedActivity(moduleId, "COURSE", "Database revision", now.plus(4, ChronoUnit.DAYS), "4", "10", null);
+        for (int i = 4; i < 20; i++) {
+            createPublishedActivity(moduleId, "TD", "Extra TD " + i,
+                    now.plus(i, ChronoUnit.DAYS), "1", "5", null);
+        }
 
         mockMvc.perform(get("/api/v1/planner/dashboard")
                         .header("Authorization", bearer(studentToken)))
@@ -497,12 +547,146 @@ class ActivityIntegrationTest {
         Statistics statistics = sessionFactory.getStatistics();
         statistics.setStatisticsEnabled(true);
         statistics.clear();
+        try {
+            mockMvc.perform(get("/api/v1/planner/dashboard")
+                            .header("Authorization", bearer(studentToken)))
+                    .andExpect(status().isOk());
+            assertThat(statistics.getPrepareStatementCount()).isBetween(1L, 10L);
+        } finally {
+            statistics.setStatisticsEnabled(false);
+            statistics.clear();
+        }
+    }
 
-        mockMvc.perform(get("/api/v1/planner/dashboard")
+    @Test
+    void adminCannotAccessActivitiesInAnotherSchool() throws Exception {
+        String otherAdminToken = createOtherSchoolAdmin();
+        User student = createStudent("tenant");
+        UUID moduleId = createStructure(student, "tenant");
+        Instant now = Instant.now();
+
+        ActivityResponse published = createPublishedActivity(
+                moduleId, "TD", "Network TD", now.plus(1, ChronoUnit.DAYS), "2", "10", null);
+        ActivityResponse draft = createActivity(
+                moduleId, "TD", "Draft TD", now.plus(2, ChronoUnit.DAYS), "2", "10", null);
+
+        mockMvc.perform(get("/api/v1/activities/{activityId}", published.id())
+                        .header("Authorization", bearer(otherAdminToken)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        mockMvc.perform(post("/api/v1/activities/{activityId}/publish", draft.id())
+                        .header("Authorization", bearer(otherAdminToken)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/activities/{activityId}/attachments", published.id())
+                        .header("Authorization", bearer(otherAdminToken)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/activities")
+                        .header("Authorization", bearer(otherAdminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void activityStateTransitionsAndCrudEndpointsAreGuarded() throws Exception {
+        User student = createStudent("states");
+        UUID moduleId = createStructure(student, "states");
+        Instant now = Instant.now();
+
+        ActivityResponse created = createActivity(
+                moduleId, "TD", "Original title", now.plus(1, ChronoUnit.DAYS), "2", "10", null);
+
+        mockMvc.perform(put("/api/v1/activities/{activityId}", created.id())
+                        .header("Authorization", bearer(teacherToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(activityRequest(
+                                "TD", "Updated title", now.plus(2, ChronoUnit.DAYS), "3", "20", null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Updated title"));
+
+        mockMvc.perform(post("/api/v1/activities/{activityId}/close", created.id())
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_ACTIVITY_STATE"));
+
+        publish(created.id());
+
+        mockMvc.perform(post("/api/v1/activities/{activityId}/publish", created.id())
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(delete("/api/v1/activities/{activityId}", created.id())
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/api/v1/activities/{activityId}/close", created.id())
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSED"));
+
+        mockMvc.perform(post("/api/v1/activities/{activityId}/archive", created.id())
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ARCHIVED"));
+
+        mockMvc.perform(delete("/api/v1/activities/{activityId}", created.id())
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isConflict());
+
+        String studentToken = login(student.getEmail(), TEST_PASSWORD);
+        ActivityResponse visible = createPublishedActivity(
+                moduleId, "TD", "Visible TD", now.plus(3, ChronoUnit.DAYS), "2", "10", null);
+        mockMvc.perform(get("/api/v1/activities/{activityId}/attachments", visible.id())
                         .header("Authorization", bearer(studentToken)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
 
-        assertThat(statistics.getPrepareStatementCount()).isBetween(1L, 10L);
+        mockMvc.perform(get("/api/v1/planner/modules")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(moduleId.toString()));
+
+        mockMvc.perform(get("/api/v1/planner/calendar")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    void longTitlesDoNotBreakPublishNotifications() throws Exception {
+        User student = createStudent("long-title");
+        String studentToken = login(student.getEmail(), TEST_PASSWORD);
+        UUID moduleId = createStructure(student, "long-title");
+        String longTitle = "X".repeat(200);
+
+        createPublishedActivity(moduleId, "TD", longTitle,
+                Instant.now().plus(1, ChronoUnit.DAYS), "2", "10", null);
+
+        MvcResult result = mockMvc.perform(get("/api/v1/notifications")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andReturn();
+        JsonNode notification = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("content").get(0);
+        assertThat(notification.path("title").asText()).hasSizeLessThanOrEqualTo(200);
+    }
+
+    private String createOtherSchoolAdmin() throws Exception {
+        School school = schoolRepository.save(new School(
+                "OTHER-" + UUID.randomUUID().toString().substring(0, 8), "Other School", "UTC"));
+        User admin = new User(
+                school.getId(),
+                "other-admin-" + UUID.randomUUID().toString().substring(0, 8) + "@uniflow.edu",
+                passwordEncoder.encode(TEST_PASSWORD),
+                "Other",
+                "Admin"
+        );
+        admin.addRole(roleRepository.findByCode("ADMIN").orElseThrow());
+        User saved = userRepository.save(admin);
+        return login(saved.getEmail(), TEST_PASSWORD);
     }
 
     private ActivityResponse createPublishedActivity(

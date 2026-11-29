@@ -37,6 +37,9 @@ public class ActivityAccessService {
     }
 
     public boolean canManage(Activity activity, SecurityPrincipal principal) {
+        if (!activity.getSchoolId().equals(principal.schoolId())) {
+            return false;
+        }
         if (principal.hasRole("ADMIN")) {
             return true;
         }
@@ -49,6 +52,9 @@ public class ActivityAccessService {
     }
 
     public boolean canView(Activity activity, SecurityPrincipal principal) {
+        if (!activity.getSchoolId().equals(principal.schoolId())) {
+            return false;
+        }
         if (principal.hasRole("ADMIN")) {
             return true;
         }

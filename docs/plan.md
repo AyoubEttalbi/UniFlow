@@ -81,9 +81,9 @@
 - Flyway `V2__activities.sql` (including `activity_completions` for tracking remaining hours on `COURSE`/`TD`/`TP`/`EXAM`).
 - CRUD for activities (teacher/admin), publish/close, attachments.
 - Student dashboard: all modules and activities, upcoming deadlines, filters (module, type, status, date), search.
-- Calendar endpoints (month/week), `.ics` export.
+- Calendar range endpoints (`from`/`to`, usable for month and week views), `.ics` export.
 - Workload calculator (remaining hours, daily recommendation, high-workload flag).
-- Basic notification records for deadlines (delivery polish in M7).
+- Basic notification records on publish (deadline delivery engine and preferences in M7).
 - Desktop: login screen, dashboard, activity list, calendar view, filters.
 
 **Acceptance criteria — met**
@@ -94,7 +94,7 @@
 - A teacher cannot publish an activity into another teacher’s module.
 - No N+1: dashboard query count is bounded (assert with Hibernate statistics in a test).
 
-**Tests:** workload math, `.ics` format, filter combinations and pagination, publish authorization, attachment allowlist, notification ownership, bounded dashboard query count.
+**Tests:** workload math (including overdue priority), `.ics` byte folding with multibyte text, combined filters and pagination, CRUD state guards, cross-tenant admin denial, publish authorization, attachment MIME and magic-byte checks, notification ownership and title truncation, bounded dashboard query count.
 
 **Demo:** student dashboard shows deadlines, remaining hours, and today’s recommended order. The 21-hour scenario is seeded by `ActivityIntegrationTest`.
 
@@ -361,7 +361,7 @@ Never cut: weighted progress, verified contribution, group health/risk, submissi
 | Exam | SM-2, readiness, TF-IDF, citation | PDF ingest → quiz → attempt | material permissions | — |
 | Notifications | quiet hours, dedup | WebSocket delivery | user isolation | — |
 
-Run `mvn verify` locally and in CI. Use a fixed `Clock` in every time-dependent test.
+Run `mvn verify` locally and in CI. Time-dependent services take an injected `Clock`; unit tests use a fixed clock and integration tests use the UTC system clock.
 
 ---
 

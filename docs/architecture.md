@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; milestones M0–M2 (scaffold, containers, identity, academic structure, activities, planner) are implemented and verified.
+**Status:** target architecture; M0–M2 implement a verified subset (13 of 36 target tables, no WebSocket delivery yet).
 
 ---
 
@@ -282,7 +282,7 @@ The API denies by default: only `/api/v1/auth/**`, `/api/v1/ping` and health are
 - Magic bytes checked for each allowlisted type (PDF, Office/ZIP, images), declared MIME allowlist, server-side content type.
 - Storage key is a generated UUID path; the original filename is stored only as a display label.
 - Path traversal impossible: the storage service resolves and normalizes paths under the configured root and rejects escapes.
-- SHA-256 checksum stored for deduplication and integrity.
+- SHA-256 checksum stored for integrity; deduplication is not implemented.
 - Optional antivirus scan is future work; the interface allows adding it.
 
 ### 6.5 Desktop client token handling
@@ -323,7 +323,7 @@ Rules of thumb:
 | --- | --- |
 | Base path | `/api/v1` |
 | Format | JSON, camelCase, ISO-8601 UTC timestamps |
-| Errors | `ApiError { code, message, details[], timestamp }` with stable codes (`VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `FORBIDDEN`, `INTERNAL_ERROR`) |
+| Errors | `ApiError { code, message, details[], timestamp }` with stable codes (`VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `ACCESS_DENIED`, `INTERNAL_ERROR`) |
 | Pagination | `?page=0&size=20&sort=dueAt,asc`; `size` capped at 100; `PageResponse<T>` |
 | Filtering | explicit query parameters (`moduleId`, `type`, `status`, `from`, `to`, `q`) |
 | Validation | Bean Validation; 400 with per-field `details` |
@@ -412,12 +412,12 @@ Selection: `app.ai.provider=java|llm` (default `java`). The grounded assistant r
 
 | Algorithm | Class | Inputs | Output |
 | --- | --- | --- | --- |
-| Weighted progress | `group.domain.ProgressCalculator` | task weights, status, `progress_percent` | student / submitted / approved progress |
+| Weighted progress | `group.application.ProgressCalculator` | task weights, status, `progress_percent` | student / submitted / approved progress |
 | Verified contribution | `group.domain.ContributionCalculator` | approved effort, deliverables, peer and teacher scores | per-member contribution |
 | Group health | `group.domain.GroupHealthAnalyzer` | overdue, blocked, inactive, imbalance, deadline | flags + severity |
 | Risk prediction | `group.domain.RiskPredictor` | remaining effort, 7-day velocity, deadline | projected finish + `ON_TRACK` / `AT_RISK` / `BEHIND` |
-| Workload | `activity.domain.WorkloadCalculator` | remaining hours, due dates, daily capacity | total hours + daily plan |
-| Scheduler | `activity.domain.StudyScheduler` | priority scores, capacity, deadlines | feasible weekly plan + collisions |
+| Workload | `activity.application.WorkloadCalculator` | remaining hours, due dates, daily capacity | total hours + daily plan |
+| Scheduler | `activity.application.StudyScheduler` (M7) | priority scores, capacity, deadlines | feasible weekly plan + collisions |
 | SM-2 | `exam.domain.Sm2Scheduler` | quality 0–5, ease, interval, repetitions | next interval + due date |
 | Readiness | `exam.domain.ReadinessCalculator` | quiz, coverage, recency, exercises, revision | 0–100 estimate + weak topics |
 | TF-IDF retrieval | `exam.domain.TfIdfIndex` | chunks, question | ranked chunks |

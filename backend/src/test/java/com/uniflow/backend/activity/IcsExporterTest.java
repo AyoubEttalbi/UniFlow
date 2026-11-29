@@ -84,4 +84,39 @@ class IcsExporterTest {
             assertThat(line.getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(75);
         }
     }
+    @Test
+    void foldsMultibyteTextByOctetsAndSurvivesUnfolding() {
+        String longTitle = "安全 ".repeat(60);
+        CalendarEvent event = new CalendarEvent(
+                UUID.randomUUID(),
+                longTitle,
+                "PROJECT",
+                "JAVA",
+                "Java",
+                null,
+                Instant.parse("2026-12-15T10:00:00Z"),
+                "PUBLISHED",
+                null,
+                new BigDecimal("12.00")
+        );
+
+        String calendar = exporter.export(List.of(event), Instant.parse("2026-12-01T08:00:00Z"));
+        List<String> lines = List.of(calendar.split("\r\n"));
+
+        assertThat(lines).allSatisfy(line ->
+                assertThat(line.getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(75));
+
+        String summary = lines.stream()
+                .dropWhile(line -> !line.startsWith("SUMMARY:"))
+                .findFirst()
+                .orElseThrow();
+        StringBuilder unfolded = new StringBuilder(summary.substring("SUMMARY:".length()));
+        int i = lines.indexOf(summary) + 1;
+        while (i < lines.size() && lines.get(i).startsWith(" ")) {
+            unfolded.append(lines.get(i).substring(1));
+            i++;
+        }
+        assertThat(unfolded.toString()).isEqualTo(longTitle);
+    }
+
 }

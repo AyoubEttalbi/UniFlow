@@ -6,6 +6,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -25,6 +27,9 @@ public class Notification {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
+    @Column(name = "activity_id")
+    private UUID activityId;
+
     @Column(nullable = false, length = 40)
     private String type;
 
@@ -34,22 +39,46 @@ public class Notification {
     @Column(nullable = false, columnDefinition = "text")
     private String body;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "payload", columnDefinition = "jsonb")
+    private String payload;
+
     @Column(name = "read_at")
     private Instant readAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     protected Notification() {
     }
 
     public Notification(UUID schoolId, UUID userId, String type, String title, String body, Instant createdAt) {
+        this(schoolId, userId, null, type, title, body, null, createdAt, null);
+    }
+
+    public Notification(
+            UUID schoolId,
+            UUID userId,
+            UUID activityId,
+            String type,
+            String title,
+            String body,
+            String payload,
+            Instant createdAt,
+            Instant expiresAt
+    ) {
         this.schoolId = schoolId;
         this.userId = userId;
+        this.activityId = activityId;
         this.type = type;
         this.title = title;
         this.body = body;
+        this.payload = payload;
         this.createdAt = createdAt;
+        this.expiresAt = expiresAt;
     }
 
     public void markRead(Instant readAt) {
@@ -70,6 +99,14 @@ public class Notification {
         return userId;
     }
 
+    public UUID getActivityId() {
+        return activityId;
+    }
+
+    public String getPayload() {
+        return payload;
+    }
+
     public String getType() {
         return type;
     }
@@ -88,6 +125,10 @@ public class Notification {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
     }
 
     @Override

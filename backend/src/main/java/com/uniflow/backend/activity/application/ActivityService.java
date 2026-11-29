@@ -12,16 +12,19 @@ import com.uniflow.backend.activity.infrastructure.ActivityAttachmentRepository;
 import com.uniflow.backend.activity.infrastructure.ActivityCompletionRepository;
 import com.uniflow.backend.activity.infrastructure.ActivityRepository;
 import com.uniflow.backend.common.error.ApiException;
+import com.uniflow.backend.common.event.ActivityPublishedEvent;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.common.storage.StorageService;
 import com.uniflow.backend.common.storage.StoredFile;
-import com.uniflow.backend.notification.application.NotificationService;
 import com.uniflow.shared.dto.ActivityRequest;
 import com.uniflow.shared.dto.ActivityResponse;
 import com.uniflow.shared.dto.AttachmentResponse;
 import com.uniflow.shared.dto.UpdateCompletionRequest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -59,7 +62,7 @@ public class ActivityService {
     private final ActivityAccessService accessService;
     private final ActivityMapper activityMapper;
     private final StorageService storageService;
-    private final NotificationService notificationService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public ActivityService(
@@ -70,7 +73,7 @@ public class ActivityService {
             ActivityAccessService accessService,
             ActivityMapper activityMapper,
             StorageService storageService,
-            NotificationService notificationService,
+            ApplicationEventPublisher eventPublisher,
             Clock clock
     ) {
         this.activityRepository = activityRepository;
@@ -80,7 +83,7 @@ public class ActivityService {
         this.accessService = accessService;
         this.activityMapper = activityMapper;
         this.storageService = storageService;
-        this.notificationService = notificationService;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -160,7 +163,7 @@ public class ActivityService {
                 .map(ActivityAttachment::getStorageKey)
                 .toList();
         activityRepository.delete(activity);
-        storageKeys.forEach(this::deleteFileQuietly);
+        storageKeys.forEach(this::deleteFileAfterCommit);
     }
 
     @Transactional
@@ -173,10 +176,23 @@ public class ActivityService {
         validateFieldsForPublish(activity);
         activity.setStatus(ActivityStatus.PUBLISHED);
         activity.setUpdatedAt(clock.instant());
-        activity = activityRepository.save(activity);
+        activity = activityRepository.saveAndFlush(activity);
         ModuleInfo module = academicCatalog.findModule(activity.getSchoolId(), activity.getModuleId()).orElse(null);
         if (module != null) {
-            notificationService.notifyActivityPublished(activity, module);
+            Set<UUID> studentIds = academicCatalog.findActiveStudentIds(activity.getModuleId());
+            if (!studentIds.isEmpty()) {
+                eventPublisher.publishEvent(new ActivityPublishedEvent(
+                        activity.getId(),
+                        activity.getSchoolId(),
+                        activity.getModuleId(),
+                        module.code(),
+                        activity.getType().name(),
+                        activity.getTitle(),
+                        activity.getDueAt(),
+                        studentIds.stream().toList(),
+                        clock.instant()
+                ));
+            }
         }
         return activityMapper.toResponse(activity, module, null, List.of());
     }
@@ -190,7 +206,7 @@ public class ActivityService {
         }
         activity.setStatus(ActivityStatus.CLOSED);
         activity.setUpdatedAt(clock.instant());
-        activity = activityRepository.save(activity);
+        activity = activityRepository.saveAndFlush(activity);
         ModuleInfo module = academicCatalog.findModule(activity.getSchoolId(), activity.getModuleId()).orElse(null);
         return activityMapper.toResponse(activity, module, null, List.of());
     }
@@ -204,7 +220,7 @@ public class ActivityService {
         }
         activity.setStatus(ActivityStatus.ARCHIVED);
         activity.setUpdatedAt(clock.instant());
-        activity = activityRepository.save(activity);
+        activity = activityRepository.saveAndFlush(activity);
         ModuleInfo module = academicCatalog.findModule(activity.getSchoolId(), activity.getModuleId()).orElse(null);
         return activityMapper.toResponse(activity, module, null, List.of());
     }
@@ -258,7 +274,7 @@ public class ActivityService {
                 .findByActivityIdAndStudentId(activityId, principal.userId())
                 .orElseGet(() -> new ActivityCompletion(activityId, principal.userId()));
         completion.update(status, remaining, completedAt, now);
-        completionRepository.save(completion);
+        completionRepository.saveAndFlush(completion);
 
         ModuleInfo module = academicCatalog.findModule(activity.getSchoolId(), activity.getModuleId()).orElse(null);
         return activityMapper.toResponse(activity, module, completion, List.of());
@@ -311,11 +327,12 @@ public class ActivityService {
                 principal.userId()
         );
         try {
-            attachment = attachmentRepository.save(attachment);
+            attachment = attachmentRepository.saveAndFlush(attachment);
         } catch (RuntimeException exception) {
             deleteFileQuietly(storedFile.storageKey());
             throw exception;
         }
+        deleteFileAfterRollback(storedFile.storageKey());
         return activityMapper.toAttachmentResponse(attachment);
     }
 
@@ -343,7 +360,7 @@ public class ActivityService {
         ActivityAttachment attachment = attachmentRepository.findByIdAndActivityId(attachmentId, activityId)
                 .orElseThrow(() -> ApiException.notFound("ATTACHMENT_NOT_FOUND", "Attachment not found"));
         attachmentRepository.delete(attachment);
-        deleteFileQuietly(attachment.getStorageKey());
+        deleteFileAfterCommit(attachment.getStorageKey());
     }
 
     private Activity loadActivity(UUID activityId) {
@@ -453,6 +470,33 @@ public class ActivityService {
             storageService.delete(storageKey);
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private void deleteFileAfterCommit(String storageKey) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteFileQuietly(storageKey);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deleteFileQuietly(storageKey);
+            }
+        });
+    }
+
+    private void deleteFileAfterRollback(String storageKey) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                    deleteFileQuietly(storageKey);
+                }
+            }
+        });
     }
 
     public record DownloadedAttachment(ActivityAttachment attachment, byte[] content) {

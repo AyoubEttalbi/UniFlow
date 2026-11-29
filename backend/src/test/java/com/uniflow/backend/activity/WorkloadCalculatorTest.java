@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
@@ -114,4 +115,20 @@ class WorkloadCalculatorTest {
                 new BigDecimal(remaining)
         );
     }
+    @Test
+    void overdueItemsUseTheSameUrgencyAsDueToday() {
+        Instant now = Instant.parse("2026-11-29T12:00:00Z");
+        WorkloadCalculator.WorkloadInput overdue = input(
+                "Overdue", "TD", now.minus(2, ChronoUnit.DAYS), "2", "10", null);
+        WorkloadCalculator.WorkloadInput dueToday = input(
+                "Due today", "TD", now, "2", "20", null);
+
+        WorkloadCalculator.WorkloadSummary summary = calculator.calculate(List.of(overdue, dueToday), now);
+
+        assertThat(summary.items()).extracting(item -> item.input().title())
+                .containsExactly("Due today", "Overdue");
+        assertThat(summary.items().get(0).priorityScore())
+                .isEqualTo(summary.items().get(1).priorityScore() * 2.0);
+    }
+
 }

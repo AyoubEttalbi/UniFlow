@@ -43,7 +43,7 @@ public class TokenService {
     private final SecureRandom secureRandom = new SecureRandom();
 
     public TokenService(
-            @Value("${app.security.jwt.secret:uniflow-development-secret-key-at-least-256-bits-long-for-hmac-sha256}") String secret,
+            @Value("${app.security.jwt.secret}") String secret,
             @Value("${app.security.jwt.access-token-expiration-seconds:900}") long accessTokenExpirationSeconds,
             @Value("${app.security.jwt.refresh-token-expiration-seconds:604800}") long refreshTokenExpirationSeconds,
             RefreshTokenRepository refreshTokenRepository,
@@ -52,9 +52,7 @@ public class TokenService {
     ) {
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
-            byte[] padded = new byte[32];
-            System.arraycopy(keyBytes, 0, padded, 0, keyBytes.length);
-            keyBytes = padded;
+            throw new IllegalStateException("JWT_SECRET must be at least 32 bytes");
         }
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
         this.accessTokenExpirationSeconds = accessTokenExpirationSeconds;
@@ -127,7 +125,7 @@ public class TokenService {
         Instant now = clock.instant();
         String tokenHash = hashToken(rawRefreshToken);
 
-        RefreshToken existing = refreshTokenRepository.findByTokenHash(tokenHash)
+        RefreshToken existing = refreshTokenRepository.findByTokenHashForUpdate(tokenHash)
                 .orElseThrow(() -> ApiException.unauthorized("INVALID_REFRESH_TOKEN", "Invalid refresh token"));
 
         // Reuse detection: if already revoked, revoke the entire family!

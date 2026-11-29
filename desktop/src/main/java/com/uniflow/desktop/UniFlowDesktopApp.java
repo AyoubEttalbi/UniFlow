@@ -73,7 +73,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class UniFlowDesktopApp extends Application {
@@ -93,7 +98,10 @@ public class UniFlowDesktopApp extends Application {
     private final List<PlannerModule> modules = new ArrayList<>();
 
     private Stage primaryStage;
-    private TokenResponse currentTokens;
+    private volatile TokenResponse currentTokens;
+    private final Object refreshLock = new Object();
+    private final AtomicBoolean errorShowing = new AtomicBoolean();
+    private final AtomicLong activityRequestSeq = new AtomicLong();
     private UserSummary currentUser;
     private TabPane tabs;
 
@@ -153,13 +161,12 @@ public class UniFlowDesktopApp extends Application {
 
         Label emailLabel = new Label("Email");
         emailLabel.getStyleClass().add("form-label");
-        TextField emailField = new TextField("admin@uniflow.edu");
+        TextField emailField = new TextField();
         emailField.setPromptText("Enter your academic email");
 
         Label passwordLabel = new Label("Password");
         passwordLabel.getStyleClass().add("form-label");
         PasswordField passwordField = new PasswordField();
-        passwordField.setText("Admin1234!");
         passwordField.setPromptText("Enter your password");
 
         Label statusLabel = new Label("Ready to connect to " + API_BASE);
@@ -377,8 +384,9 @@ public class UniFlowDesktopApp extends Application {
                 "All types", "COURSE", "TD", "TP", "PROJECT", "EXAM"));
         typeFilter.setValue("All types");
 
-        statusFilter = new ComboBox<>(FXCollections.observableArrayList(
-                "All statuses", "DRAFT", "PUBLISHED", "CLOSED", "ARCHIVED"));
+        statusFilter = new ComboBox<>(FXCollections.observableArrayList(isStudent()
+                ? List.of("All statuses", "PUBLISHED")
+                : List.of("All statuses", "DRAFT", "PUBLISHED", "CLOSED", "ARCHIVED")));
         statusFilter.setValue("All statuses");
 
         searchField = new TextField();
@@ -444,6 +452,8 @@ public class UniFlowDesktopApp extends Application {
 
         activityStatus = new Label("Loading activities...");
         activityStatus.getStyleClass().add("details");
+
+        updateActivityDetail(null);
 
         VBox root = new VBox(12, filters, activityTable, detail, pager, activityStatus);
         root.setPadding(new Insets(18));
@@ -513,7 +523,7 @@ public class UniFlowDesktopApp extends Application {
                 new Label("Email: " + currentUser.email()),
                 new Label("School: " + currentUser.schoolId()),
                 new Label("Roles: " + String.join(", ", currentUser.roles())),
-                new Label("Access token: active (" + currentTokens.expiresInSeconds() + "s)")
+                new Label("Access token: active (auto-refresh enabled)")
         );
         card.getStyleClass().add("detail-card");
 
@@ -527,7 +537,7 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void loadModules() {
-        sendAsync(authRequest("/api/v1/planner/modules").GET().build(),
+        sendAsync(() -> authRequest("/api/v1/planner/modules").GET().build(),
                 new TypeReference<List<PlannerModule>>() {
                 },
                 list -> {
@@ -545,7 +555,7 @@ public class UniFlowDesktopApp extends Application {
 
     private void loadDashboard() {
         dashboardStatus.setText("Loading dashboard...");
-        sendAsync(authRequest("/api/v1/planner/dashboard").GET().build(),
+        sendAsync(() -> authRequest("/api/v1/planner/dashboard").GET().build(),
                 new TypeReference<PlannerDashboardResponse>() {
                 },
                 dashboard -> {
@@ -570,6 +580,7 @@ public class UniFlowDesktopApp extends Application {
 
     private void loadActivities(int page) {
         activityPage = Math.max(page, 0);
+        long requestId = activityRequestSeq.incrementAndGet();
         StringBuilder path = new StringBuilder("/api/v1/activities?page=")
                 .append(activityPage)
                 .append("&size=")
@@ -598,10 +609,13 @@ public class UniFlowDesktopApp extends Application {
         }
 
         activityStatus.setText("Loading activities...");
-        sendAsync(authRequest(path.toString()).GET().build(),
+        sendAsync(() -> authRequest(path.toString()).GET().build(),
                 new TypeReference<PageResponse<ActivityResponse>>() {
                 },
                 result -> {
+                    if (requestId != activityRequestSeq.get()) {
+                        return;
+                    }
                     activityTable.setItems(FXCollections.observableArrayList(result.content()));
                     activityPage = result.page();
                     activityTotalPages = result.totalPages();
@@ -614,6 +628,9 @@ public class UniFlowDesktopApp extends Application {
                     }
                 },
                 error -> {
+                    if (requestId != activityRequestSeq.get()) {
+                        return;
+                    }
                     activityStatus.setText("Could not load activities");
                     showError(error);
                 });
@@ -631,6 +648,11 @@ public class UniFlowDesktopApp extends Application {
             publishButton.setVisible(false);
             closeButton.setVisible(false);
             archiveButton.setVisible(false);
+            startButton.setManaged(false);
+            completeButton.setManaged(false);
+            publishButton.setManaged(false);
+            closeButton.setManaged(false);
+            archiveButton.setManaged(false);
             return;
         }
 
@@ -711,7 +733,7 @@ public class UniFlowDesktopApp extends Application {
 
         UpdateCompletionRequest request = new UpdateCompletionRequest(status, remaining);
         String path = "/api/v1/activities/" + activity.id() + "/completion";
-        sendAsync(authRequest(path).PUT(jsonBody(request)).build(),
+        sendAsync(() -> authRequest(path).PUT(jsonBody(request)).build(),
                 new TypeReference<ActivityResponse>() {
                 },
                 updated -> {
@@ -726,7 +748,7 @@ public class UniFlowDesktopApp extends Application {
             return;
         }
         String path = "/api/v1/activities/" + selectedActivity.id() + "/" + action;
-        sendAsync(authRequest(path).POST(HttpRequest.BodyPublishers.noBody()).build(),
+        sendAsync(() -> authRequest(path).POST(HttpRequest.BodyPublishers.noBody()).build(),
                 new TypeReference<ActivityResponse>() {
                 },
                 updated -> {
@@ -743,7 +765,7 @@ public class UniFlowDesktopApp extends Application {
         Instant to = last.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
         calendarStatus.setText("Loading calendar...");
         String path = "/api/v1/planner/calendar?from=" + encode(from.toString()) + "&to=" + encode(to.toString());
-        sendAsync(authRequest(path).GET().build(),
+        sendAsync(() -> authRequest(path).GET().build(),
                 new TypeReference<List<CalendarEvent>>() {
                 },
                 events -> {
@@ -774,7 +796,7 @@ public class UniFlowDesktopApp extends Application {
 
         LocalDate firstOfMonth = calendarMonth.atDay(1);
         LocalDate gridStart = firstOfMonth.minusDays(firstOfMonth.getDayOfWeek().getValue() - 1L);
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
 
         for (int i = 0; i < 42; i++) {
             LocalDate date = gridStart.plusDays(i);
@@ -837,7 +859,7 @@ public class UniFlowDesktopApp extends Application {
         String path = "/api/v1/planner/calendar.ics?from=" + encode(from.toString())
                 + "&to=" + encode(to.toString());
 
-        httpClient.sendAsync(authRequest(path).GET().build(), HttpResponse.BodyHandlers.ofString())
+        sendWithRetry(() -> authRequest(path).GET().build())
                 .thenApply(response -> {
                     if (response.statusCode() != 200) {
                         throw new ApiCallException(extractErrorMessage(response));
@@ -957,6 +979,7 @@ public class UniFlowDesktopApp extends Application {
         return HttpRequest.newBuilder()
                 .uri(URI.create(API_BASE + path))
                 .header("Authorization", "Bearer " + currentTokens.accessToken())
+                .header("Content-Type", "application/json")
                 .timeout(Duration.ofSeconds(10));
     }
 
@@ -969,12 +992,12 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private <T> void sendAsync(
-            HttpRequest request,
+            Supplier<HttpRequest> requestSupplier,
             TypeReference<T> type,
             Consumer<T> onSuccess,
             Consumer<String> onError
     ) {
-        httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        sendWithRetry(requestSupplier)
                 .thenApply(response -> {
                     if (response.statusCode() < 200 || response.statusCode() >= 300) {
                         throw new ApiCallException(extractErrorMessage(response));
@@ -992,6 +1015,57 @@ public class UniFlowDesktopApp extends Application {
                         onSuccess.accept(value);
                     }
                 }));
+    }
+
+    private CompletionStage<HttpResponse<String>> sendWithRetry(Supplier<HttpRequest> requestSupplier) {
+        return httpClient.sendAsync(requestSupplier.get(), HttpResponse.BodyHandlers.ofString())
+                .thenCompose(response -> {
+                    if (response.statusCode() != 401 || currentTokens == null
+                            || currentTokens.refreshToken() == null) {
+                        return CompletableFuture.completedFuture(response);
+                    }
+                    try {
+                        refreshTokens();
+                    } catch (Exception exception) {
+                        return CompletableFuture.completedFuture(response);
+                    }
+                    return httpClient.sendAsync(requestSupplier.get(), HttpResponse.BodyHandlers.ofString());
+                });
+    }
+
+    private TokenResponse refreshTokens() {
+        synchronized (refreshLock) {
+            TokenResponse current = currentTokens;
+            if (current == null || current.refreshToken() == null) {
+                throw new ApiCallException("Not authenticated");
+            }
+            String oldRefreshToken = current.refreshToken();
+            try {
+                String payload = objectMapper.writeValueAsString(new RefreshRequest(oldRefreshToken));
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(API_BASE + "/api/v1/auth/refresh"))
+                        .header("Content-Type", "application/json")
+                        .timeout(Duration.ofSeconds(6))
+                        .POST(HttpRequest.BodyPublishers.ofString(payload))
+                        .build();
+                HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() != 200) {
+                    currentTokens = null;
+                    currentUser = null;
+                    throw new ApiCallException("Session expired: " + extractErrorMessage(response));
+                }
+                TokenResponse refreshed = objectMapper.readValue(response.body(), TokenResponse.class);
+                if (currentTokens != null && !oldRefreshToken.equals(currentTokens.refreshToken())) {
+                    return currentTokens;
+                }
+                currentTokens = refreshed;
+                return refreshed;
+            } catch (ApiCallException exception) {
+                throw exception;
+            } catch (Exception exception) {
+                throw new ApiCallException("Could not refresh session: " + exception.getMessage());
+            }
+        }
     }
 
     private boolean isStudent() {
@@ -1014,6 +1088,10 @@ public class UniFlowDesktopApp extends Application {
         currentTokens = null;
         currentUser = null;
         modules.clear();
+        selectedActivity = null;
+        activityPage = 0;
+        activityTotalPages = 0;
+        activityRequestSeq.incrementAndGet();
         showLoginView();
     }
 
@@ -1037,11 +1115,18 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void showError(String message) {
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("UniFlow");
-        alert.setHeaderText("Request failed");
-        alert.setContentText(message);
-        alert.showAndWait();
+        if (currentTokens == null || !errorShowing.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("UniFlow");
+            alert.setHeaderText("Request failed");
+            alert.setContentText(message);
+            alert.showAndWait();
+        } finally {
+            errorShowing.set(false);
+        }
     }
 
     private String formatInstant(Instant value) {
