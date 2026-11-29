@@ -23,6 +23,8 @@ import com.uniflow.shared.dto.SubmissionResponse;
 import com.uniflow.shared.dto.SubmissionVersionResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -112,6 +114,7 @@ public class SubmissionService {
 
         int versionNo = submission.getCurrentVersionNo() + 1;
         StoredFile stored = storageService.store("submissions/" + submission.getId(), content);
+        deleteFileAfterRollback(stored.storageKey());
         SubmissionVersion version = new SubmissionVersion(
                 submission.getId(), versionNo, sanitizeFileName(file.getOriginalFilename()),
                 stored.storageKey(), normalizeContentType(file.getContentType()), stored.sizeBytes(),
@@ -153,6 +156,9 @@ public class SubmissionService {
         Instant now = clock.instant();
         BigDecimal score = request.score();
         BigDecimal maxScore = request.maxScore() == null ? BigDecimal.valueOf(100) : request.maxScore();
+        if (maxScore.signum() <= 0) {
+            throw ApiException.badRequest("INVALID_SCORE", "maxScore must be positive");
+        }
         if (score != null && (score.signum() < 0 || score.compareTo(maxScore) > 0)) {
             throw ApiException.badRequest("INVALID_SCORE", "Score must be between 0 and maxScore");
         }
@@ -178,10 +184,10 @@ public class SubmissionService {
                 task.getBlockedByTaskId(), now);
         taskRepository.saveAndFlush(task);
 
-        if (!decision.equals("UNDER_REVIEW")) {
+        String feedback = trimToNull(request.feedback());
+        if (score != null || feedback != null) {
             evaluationPort.recordSubmissionReview(
-                    submissionId, group.getId(), principal.userId(),
-                    score, maxScore, trimToNull(request.feedback()), now);
+                    submissionId, group.getId(), principal.userId(), score, maxScore, feedback, now);
         }
         log(group, principal.userId(), "SUBMISSION_" + decision, "TASK_SUBMISSION", submissionId);
         return toResponse(submission);
@@ -326,6 +332,23 @@ public class SubmissionService {
             return null;
         }
         return value.trim();
+    }
+
+    private void deleteFileAfterRollback(String storageKey) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                    try {
+                        storageService.delete(storageKey);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        });
     }
 
     private void log(ProjectGroup group, UUID actorId, String action, String entityType, UUID entityId) {

@@ -8,6 +8,7 @@ import com.uniflow.backend.group.domain.GroupMember;
 import com.uniflow.backend.group.domain.ProjectGroup;
 import com.uniflow.backend.group.infrastructure.GroupMemberRepository;
 import com.uniflow.backend.group.infrastructure.ProjectGroupRepository;
+import com.uniflow.backend.group.infrastructure.TaskRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -20,17 +21,20 @@ public class GroupAccessService {
     private final AcademicCatalog academicCatalog;
     private final ProjectGroupRepository groupRepository;
     private final GroupMemberRepository memberRepository;
+    private final TaskRepository taskRepository;
 
     public GroupAccessService(
             ProjectCatalog projectCatalog,
             AcademicCatalog academicCatalog,
             ProjectGroupRepository groupRepository,
-            GroupMemberRepository memberRepository
+            GroupMemberRepository memberRepository,
+            TaskRepository taskRepository
     ) {
         this.projectCatalog = projectCatalog;
         this.academicCatalog = academicCatalog;
         this.groupRepository = groupRepository;
         this.memberRepository = memberRepository;
+        this.taskRepository = taskRepository;
     }
 
     public ProjectCatalog.ProjectInfo requireProject(SecurityPrincipal principal, UUID activityId) {
@@ -128,6 +132,15 @@ public class GroupAccessService {
     public UUID requireActiveMemberId(UUID groupId, UUID studentId) {
         return findActiveMember(groupId, studentId)
                 .orElseThrow(() -> ApiException.badRequest("INVALID_MEMBER", "Student is not an active group member"))
+                .getId();
+    }
+
+    public UUID requireTaskInGroup(UUID groupId, UUID taskId) {
+        if (taskId == null) {
+            return null;
+        }
+        return taskRepository.findByIdAndGroupId(taskId, groupId)
+                .orElseThrow(() -> ApiException.badRequest("INVALID_TASK", "Task is not in this group"))
                 .getId();
     }
 

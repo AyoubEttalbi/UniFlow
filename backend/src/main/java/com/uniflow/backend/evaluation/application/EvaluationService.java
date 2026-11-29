@@ -32,6 +32,7 @@ public class EvaluationService implements com.uniflow.backend.group.application.
     private final EvaluationRepository evaluationRepository;
     private final AcademicCatalog academicCatalog;
     private final GroupAccessService groupAccessService;
+    private final com.uniflow.backend.activity.application.ProjectCatalog projectCatalog;
     private final Clock clock;
 
     public EvaluationService(
@@ -40,6 +41,7 @@ public class EvaluationService implements com.uniflow.backend.group.application.
             EvaluationRepository evaluationRepository,
             AcademicCatalog academicCatalog,
             GroupAccessService groupAccessService,
+            com.uniflow.backend.activity.application.ProjectCatalog projectCatalog,
             Clock clock
     ) {
         this.gradeRepository = gradeRepository;
@@ -47,6 +49,7 @@ public class EvaluationService implements com.uniflow.backend.group.application.
         this.evaluationRepository = evaluationRepository;
         this.academicCatalog = academicCatalog;
         this.groupAccessService = groupAccessService;
+        this.projectCatalog = projectCatalog;
         this.clock = clock;
     }
 
@@ -62,6 +65,13 @@ public class EvaluationService implements com.uniflow.backend.group.application.
             throw ApiException.badRequest("INVALID_GRADE", "Score must be between 0 and maxScore");
         }
         GradeSource source = parseSource(request.source());
+        if (request.activityId() != null) {
+            boolean belongs = projectCatalog.findProjects(principal.schoolId(), java.util.List.of(request.activityId()))
+                    .stream().anyMatch(project -> project.moduleId().equals(moduleId));
+            if (!belongs) {
+                throw ApiException.badRequest("INVALID_ACTIVITY", "Activity does not belong to this module");
+            }
+        }
         Instant publishedAt = Boolean.TRUE.equals(request.publish()) ? clock.instant() : null;
 
         Grade grade = request.activityId() == null
@@ -70,7 +80,7 @@ public class EvaluationService implements com.uniflow.backend.group.application.
         if (grade == null) {
             grade = new Grade(moduleId, request.studentId(), request.activityId(), score, maxScore, source);
         } else {
-            grade.update(score, maxScore, publishedAt != null ? publishedAt : grade.getPublishedAt());
+            grade.update(score, maxScore, source, publishedAt != null ? publishedAt : grade.getPublishedAt());
         }
         grade = gradeRepository.saveAndFlush(grade);
         return toGradeResponse(grade);
@@ -99,8 +109,9 @@ public class EvaluationService implements com.uniflow.backend.group.application.
         if (score == null || score.signum() < 0 || score.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw ApiException.badRequest("INVALID_SCORE", "Peer review score must be between 0 and 100");
         }
+        UUID taskId = groupAccessService.requireTaskInGroup(groupId, request.taskId());
         PeerReview review = peerReviewRepository.saveAndFlush(new PeerReview(
-                groupId, reviewerId, revieweeId, request.taskId(), score, request.comment(), clock.instant()));
+                groupId, reviewerId, revieweeId, taskId, score, request.comment(), clock.instant()));
         return toPeerReviewResponse(review);
     }
 

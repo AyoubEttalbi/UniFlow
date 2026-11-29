@@ -150,7 +150,7 @@
 - A teacher cannot review a group from another teacher’s module.
 - Approving a submission updates the approved progress and the contribution inputs.
 
-**Tests:** state-machine transitions, versioning and file preservation, feedback history, teacher ownership, class overview, ranking, inactive report, announcements, grades and peer reviews.
+**Tests:** table-driven transition matrix, versioning with byte-for-byte file preservation, ordered feedback history, progress and evaluation after approval, teacher ownership across review/grades/announcements/overview, class overview, ranking, inactive report, announcements, grades, peer reviews and review queue.
 
 **Demo:** teacher sees Group 03 at risk, opens it, requests changes, student resubmits, teacher approves.
 

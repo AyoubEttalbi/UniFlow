@@ -1,7 +1,7 @@
 # UniFlow — Database Schema Design
 
 **Engine:** PostgreSQL 16 · **Migrations:** Flyway · **Access:** Spring Data JPA
-**Status:** target schema; migrations V1, V2, V2.1 and V3 implement 19 of 36 tables · **Last updated:** 2026-11-29
+**Status:** target schema; migrations V1, V2, V2.1, V3 and V4 implement 24 of 36 tables · **Last updated:** 2026-11-29
 
 ---
 
@@ -738,7 +738,7 @@ Only the indexes that matter for real query paths are listed; every FK also gets
 | `task_submissions` | `unique (task_id)`, `(status, submitted_at)` | review queue |
 | `submission_versions` | `(submission_id, version_no DESC)` | latest version |
 | `evaluations` | `(submission_id)`, `(group_id)`, `(member_id)`, `(evaluator_id)` | feedback history |
-| `grades` | `(student_id, module_id)`, unique partial indexes | transcript |
+| `grades` | `(student_id, published_at DESC)`, `(module_id, created_at DESC)`, unique partial indexes | transcript, module grade list |
 | `peer_reviews` | `unique (group_id, reviewer, reviewee)` | one review per pair |
 | `materials` | `(module_id, type, status)`, `(uploaded_by)` | resource center |
 | `material_versions` | `(material_id, version_no DESC)` | version list |
