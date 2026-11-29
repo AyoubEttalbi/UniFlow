@@ -195,7 +195,7 @@ public class SubmissionService {
                     submissionId, group.getId(), principal.userId(), score, maxScore, feedback, now);
         }
         log(group, principal.userId(), "SUBMISSION_" + decision, "TASK_SUBMISSION", submissionId);
-        UUID studentId = accessService.requireStudentIdForMember(group.getId(), task.getAssigneeMemberId());
+        UUID studentId = accessService.findStudentIdForMember(group.getId(), task.getAssigneeMemberId());
         if (studentId != null) {
             eventPublisher.publishEvent(new SubmissionFeedbackEvent(
                     group.getSchoolId(), submissionId, task.getId(), studentId, principal.userId(),

@@ -12,6 +12,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.InetAddress;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
@@ -36,7 +37,7 @@ public class AuditService implements AuditPort {
         }
         auditLogRepository.save(new AuditLog(
                 schoolId, actorId, truncate(action, 80), truncate(entityType, 40), entityId,
-                ip, userAgent, metadata, clock.instant()));
+                validIp(ip), userAgent, metadata, clock.instant()));
     }
 
     @Transactional(readOnly = true)
@@ -55,6 +56,17 @@ public class AuditService implements AuditPort {
                 .toList();
         return new PageResponse<>(content, logs.getNumber(), logs.getSize(),
                 logs.getTotalElements(), logs.getTotalPages());
+    }
+
+    private static String validIp(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return InetAddress.getByName(value).getHostAddress();
+        } catch (Exception exception) {
+            return null;
+        }
     }
 
     private static String truncate(String value, int maxLength) {

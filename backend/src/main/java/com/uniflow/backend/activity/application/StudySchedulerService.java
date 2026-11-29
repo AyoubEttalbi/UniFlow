@@ -98,7 +98,7 @@ public class StudySchedulerService {
                 : modules.get(activity.getModuleId()).code();
         int daysUntilDue = activity.getDueAt() == null
                 ? 30
-                : Math.max(0, (int) Math.ceil(Duration.between(now, activity.getDueAt()).toHours() / 24.0));
+                : Math.max(0, (int) Math.ceil(Duration.between(now, activity.getDueAt()).getSeconds() / 86400.0));
         return new StudyScheduler.PlanInput(
                 activity.getId(),
                 moduleCode,

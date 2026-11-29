@@ -669,6 +669,7 @@ Generated question bank persisted with `APPROVED` status by the generating teach
 | `expires_at` | `timestamptz` | nullable |
 | `deliver_at` | `timestamptz` | `NOT NULL DEFAULT now()`; deferral for quiet hours |
 | `dedup_key` | `varchar(200)` | nullable; unique with `(user_id, type)` when present |
+| `pushed_at` | `timestamptz` | nullable; set once a deferred notification is pushed |
 
 #### `notification_preferences`
 
@@ -712,7 +713,7 @@ Generated question bank persisted with `APPROVED` status by the generating teach
 | `metadata` | `jsonb` | nullable |
 | `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 
-Append-only. No `updated_at`; rows are never modified by the application.
+Append-only by convention and Hibernate `@Immutable`; no `updated_at`, and the application never modifies or deletes rows.
 
 ---
 
@@ -755,6 +756,7 @@ Only the indexes that matter for real query paths are listed; every FK also gets
 | `review_cards` | `(student_id, due_at)` | “review today” |
 | `notifications` | `(user_id, read_at, created_at DESC)` | inbox, unread badge |
 | `notifications` | `(user_id, deliver_at, created_at DESC)` | deferred delivery visibility |
+| `notifications` | `(deliver_at, pushed_at) WHERE pushed_at IS NULL` | deferred release scan |
 | `notifications` | `unique (user_id, type, dedup_key) WHERE dedup_key IS NOT NULL` | notification dedup |
 | `notification_preferences` | `(timezone) WHERE quiet_hours_start IS NOT NULL` | quiet-hours policy lookup |
 | `activity_logs` | `(group_id, created_at DESC)`, `(school_id, created_at DESC)`, `(actor_id, created_at DESC)` | project history, inactivity |

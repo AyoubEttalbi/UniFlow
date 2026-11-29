@@ -1,6 +1,7 @@
 package com.uniflow.backend.audit.domain;
 
 import jakarta.persistence.Column;
+import org.hibernate.annotations.Immutable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -14,6 +15,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 @Entity
+@Immutable
 @Table(name = "audit_logs")
 public class AuditLog {
 

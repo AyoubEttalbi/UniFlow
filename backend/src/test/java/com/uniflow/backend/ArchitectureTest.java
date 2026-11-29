@@ -42,6 +42,7 @@ class ArchitectureTest {
         noClasses()
                 .that().resideInAPackage("com.uniflow.backend.common..")
                 .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.audit..",
                         "com.uniflow.backend.identity..",
                         "com.uniflow.backend.academic..",
                         "com.uniflow.backend.activity..",
@@ -177,6 +178,22 @@ class ArchitectureTest {
                         "com.uniflow.backend.identity.domain..",
                         "com.uniflow.backend.academic.infrastructure..",
                         "com.uniflow.backend.academic.domain..",
+                        "com.uniflow.backend.notification..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void auditMustNotDependOnOtherDomainInternals() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.audit..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.identity.infrastructure..",
+                        "com.uniflow.backend.identity.domain..",
+                        "com.uniflow.backend.academic.infrastructure..",
+                        "com.uniflow.backend.academic.domain..",
+                        "com.uniflow.backend.activity..",
+                        "com.uniflow.backend.group..",
+                        "com.uniflow.backend.evaluation..",
                         "com.uniflow.backend.notification..")
                 .check(CLASSES);
     }

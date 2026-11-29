@@ -58,6 +58,9 @@ public class Notification {
     @Column(name = "deliver_at", nullable = false)
     private Instant deliverAt;
 
+    @Column(name = "pushed_at")
+    private Instant pushedAt;
+
     protected Notification() {
     }
 
@@ -111,6 +114,12 @@ public class Notification {
         }
     }
 
+    public void markPushed(Instant pushedAt) {
+        if (this.pushedAt == null) {
+            this.pushedAt = pushedAt;
+        }
+    }
+
     public UUID getId() {
         return id;
     }
@@ -161,6 +170,10 @@ public class Notification {
 
     public Instant getDeliverAt() {
         return deliverAt;
+    }
+
+    public Instant getPushedAt() {
+        return pushedAt;
     }
 
     @Override

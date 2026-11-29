@@ -57,8 +57,11 @@ public class AuthService {
 
         user.setLastLoginAt(clock.instant());
         userRepository.save(user);
-        auditPort.record(user.getSchoolId(), user.getId(), "LOGIN", "USER", user.getId(),
-                RequestContext.clientIp(), RequestContext.userAgent(), null);
+        try {
+            auditPort.record(user.getSchoolId(), user.getId(), "LOGIN", "USER", user.getId(),
+                    RequestContext.clientIp(), RequestContext.userAgent(), null);
+        } catch (RuntimeException ignored) {
+        }
 
         return tokenService.createTokens(user);
     }

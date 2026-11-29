@@ -8,6 +8,7 @@ import com.uniflow.backend.notification.domain.NotificationPreference;
 import com.uniflow.backend.notification.infrastructure.NotificationPreferenceRepository;
 import com.uniflow.shared.dto.NotificationPreferenceRequest;
 import com.uniflow.shared.dto.NotificationPreferenceResponse;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,8 +37,14 @@ public class NotificationPreferenceService {
 
     @Transactional
     public NotificationPreference getOrCreate(UUID userId) {
-        return repository.findById(userId).orElseGet(() ->
-                repository.saveAndFlush(new NotificationPreference(userId, clock.instant())));
+        return repository.findById(userId).orElseGet(() -> {
+            try {
+                return repository.saveAndFlush(new NotificationPreference(userId, clock.instant()));
+            } catch (DataIntegrityViolationException concurrentCreation) {
+                return repository.findById(userId)
+                        .orElseThrow(() -> concurrentCreation);
+            }
+        });
     }
 
     @Transactional

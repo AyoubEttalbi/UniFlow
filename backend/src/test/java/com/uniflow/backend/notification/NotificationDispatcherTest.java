@@ -1,7 +1,9 @@
 package com.uniflow.backend.notification;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.uniflow.backend.common.port.DeadlineSource;
 import com.uniflow.backend.common.port.NotificationPushPort;
+import com.uniflow.backend.notification.application.DeadlineNotificationJob;
 import com.uniflow.backend.notification.application.NotificationDispatcher;
 import com.uniflow.backend.notification.application.NotificationPreferenceService;
 import com.uniflow.backend.notification.domain.Notification;
@@ -10,11 +12,14 @@ import com.uniflow.backend.notification.infrastructure.NotificationRepository;
 import com.uniflow.shared.dto.NotificationEvent;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -78,6 +83,29 @@ class NotificationDispatcherTest {
         verify(repository).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getDeliverAt()).isEqualTo(Instant.parse("2026-11-30T06:00:00Z"));
         verify(pushPort, never()).push(any(), any());
+    }
+
+    @Test
+    void duplicateRaceIsTreatedAsNoOp() {
+        when(preferenceService.getOrCreate(userId)).thenReturn(preference(null, null, new String[0]));
+        when(repository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
+        dispatcher.dispatch(schoolId, userId, null, "DEADLINE_SOON", "Deadline", "Due",
+                Map.of(), "deadline-dup", NOW);
+        verify(pushPort, never()).push(any(), any());
+    }
+
+    @Test
+    void releaseJobPushesDeferredNotificationOnce() {
+        Notification deferred = new Notification(schoolId, userId, null, "DEADLINE_SOON",
+                "Deadline", "Due", "{\"activityId\":\"a\"}", "deferred", NOW,
+                NOW.plusSeconds(3600), null);
+        when(repository.findDueUnpushed(any(), any(Pageable.class))).thenReturn(List.of(deferred));
+        when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        DeadlineNotificationJob job = new DeadlineNotificationJob(
+                mock(DeadlineSource.class), dispatcher, repository, Clock.fixed(NOW.plusSeconds(7200), ZoneOffset.UTC));
+        job.releaseDeferred();
+        verify(pushPort).push(org.mockito.ArgumentMatchers.eq(userId), any(NotificationEvent.class));
+        assertThat(deferred.getPushedAt()).isEqualTo(NOW);
     }
 
     private NotificationPreference preference(LocalTime start, LocalTime end, String[] mutedTypes) {

@@ -11,10 +11,6 @@ public final class RequestContext {
     public static String clientIp() {
         var attributes = RequestContextHolder.getRequestAttributes();
         if (attributes instanceof ServletRequestAttributes servletAttributes) {
-            String forwarded = servletAttributes.getRequest().getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                return forwarded.split(",")[0].trim();
-            }
             return servletAttributes.getRequest().getRemoteAddr();
         }
         return null;

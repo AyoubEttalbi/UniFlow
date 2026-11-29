@@ -35,6 +35,19 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
+    void refreshHasItsOwnBucketAndOtherPathsAreIgnoredWhenEnabled() throws Exception {
+        AuthRateLimitFilter filter = new AuthRateLimitFilter(
+                new RateLimitProperties(true, 2, 1), clock, new ObjectMapper().registerModule(new JavaTimeModule()));
+        MockHttpServletResponse ping = new MockHttpServletResponse();
+        filter.doFilter(request("/api/v1/ping"), ping, new MockFilterChain());
+        assertThat(ping.getStatus()).isEqualTo(200);
+        filter.doFilter(request("/api/v1/auth/refresh"), new MockHttpServletResponse(), new MockFilterChain());
+        MockHttpServletResponse rejected = new MockHttpServletResponse();
+        filter.doFilter(request("/api/v1/auth/refresh"), rejected, new MockFilterChain());
+        assertThat(rejected.getStatus()).isEqualTo(429);
+    }
+
+    @Test
     void ignoresOtherPathsWhenDisabled() throws Exception {
         AuthRateLimitFilter disabled = new AuthRateLimitFilter(
                 new RateLimitProperties(false, 1, 1), clock, new ObjectMapper().registerModule(new JavaTimeModule()));

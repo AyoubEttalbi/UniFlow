@@ -20,7 +20,7 @@ Academic work is fragmented across modules, WhatsApp groups, Moodle and classroo
 - **Group intelligence** — weighted progress, effort-weighted verified contribution, health flags with plain-language explanations, pace-based risk prediction and a class heatmap.
 - **Teacher workspace** — class overview, at-risk list, inactive-student detection, submission review with versions and feedback history, and the groups × milestones heatmap.
 - **Exam Coach** — upload course PDFs, extract page-aware text, generate TF-IDF-grounded quizzes, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
-- **Notifications** — urgency-aware inbox with quiet hours, muted types, dedup, deadline scan, and raw WebSocket push with desktop reconnect.
+- **Notifications** — filtered inbox with quiet hours, muted types, dedup, deadline scan, deferred release, and raw WebSocket push with desktop reconnect.
 
 The complete specification is in the root `UniFlow – Intelligent Academic Command Center.md` file.
 

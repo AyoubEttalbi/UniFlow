@@ -359,7 +359,7 @@ public class TaskService {
     }
 
     private void publishAssignment(ProjectGroup group, Task task, Instant at) {
-        UUID assigneeUserId = accessService.requireStudentIdForMember(group.getId(), task.getAssigneeMemberId());
+        UUID assigneeUserId = accessService.findStudentIdForMember(group.getId(), task.getAssigneeMemberId());
         if (assigneeUserId == null) {
             return;
         }

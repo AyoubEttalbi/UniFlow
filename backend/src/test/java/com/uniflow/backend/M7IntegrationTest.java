@@ -45,6 +45,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -109,14 +110,29 @@ class M7IntegrationTest {
 
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<NotificationEvent> received = new AtomicReference<>();
+        AtomicReference<Instant> receivedAt = new AtomicReference<>();
+
+        boolean unauthorizedRejected = false;
+        try {
+            HttpClient.newHttpClient().newWebSocketBuilder()
+                    .buildAsync(URI.create("ws://localhost:" + port + "/ws/notifications"),
+                            new WebSocketListener(new CountDownLatch(1), new AtomicReference<>(), new AtomicReference<>()))
+                    .get(5, TimeUnit.SECONDS);
+        } catch (Exception exception) {
+            unauthorizedRejected = true;
+        }
+        assertThat(unauthorizedRejected).isTrue();
         WebSocket socket = HttpClient.newHttpClient().newWebSocketBuilder()
                 .header("Authorization", bearer(studentToken))
                 .buildAsync(URI.create("ws://localhost:" + port + "/ws/notifications"),
-                        new WebSocketListener(latch, received)).get(5, TimeUnit.SECONDS);
+                        new WebSocketListener(latch, received, receivedAt)).get(5, TimeUnit.SECONDS);
         socket.request(1);
 
+        Instant sentAt = Instant.now();
         UUID firstActivity = createAndPublishActivity(teacherToken, moduleId, "M7 WebSocket Activity");
-        assertThat(latch.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(latch.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(receivedAt.get()).isNotNull();
+        assertThat(Duration.between(sentAt, receivedAt.get()).toMillis()).isLessThan(2000);
         assertThat(received.get()).isNotNull();
         assertThat(received.get().type()).isEqualTo("ACTIVITY_PUBLISHED");
         assertThat(received.get().payload()).containsEntry("activityId", firstActivity.toString());
@@ -267,11 +283,14 @@ class M7IntegrationTest {
 
         private final CountDownLatch latch;
         private final AtomicReference<NotificationEvent> received;
+        private final AtomicReference<Instant> receivedAt;
         private final StringBuilder text = new StringBuilder();
 
-        private WebSocketListener(CountDownLatch latch, AtomicReference<NotificationEvent> received) {
+        private WebSocketListener(CountDownLatch latch, AtomicReference<NotificationEvent> received,
+                                  AtomicReference<Instant> receivedAt) {
             this.latch = latch;
             this.received = received;
+            this.receivedAt = receivedAt;
         }
 
         @Override
@@ -287,6 +306,7 @@ class M7IntegrationTest {
                     NotificationEvent event = objectMapper.readValue(text.toString(), NotificationEvent.class);
                     if (!"PONG".equals(event.type())) {
                         received.set(event);
+                        receivedAt.set(Instant.now());
                         latch.countDown();
                     }
                 } catch (Exception ignored) {
