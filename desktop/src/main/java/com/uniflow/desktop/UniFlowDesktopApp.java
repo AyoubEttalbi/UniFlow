@@ -153,6 +153,7 @@ public class UniFlowDesktopApp extends Application {
     private final AtomicLong examRequestSeq = new AtomicLong();
     private final AtomicLong examVersionRequestSeq = new AtomicLong();
     private final AtomicLong notificationRequestSeq = new AtomicLong();
+    private final AtomicLong unreadRequestSeq = new AtomicLong();
     private final AtomicLong scheduleRequestSeq = new AtomicLong();
     private volatile NotificationWebSocketClient notificationSocket;
     private volatile boolean sessionExpired;
@@ -257,6 +258,7 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void showLoginView() {
+        stopNotifications();
         Label title = new Label("UniFlow");
         title.getStyleClass().add("title");
 
@@ -1923,6 +1925,7 @@ public class UniFlowDesktopApp extends Application {
 
         notificationFilter = new ComboBox<>(FXCollections.observableArrayList("All", "Unread"));
         notificationFilter.setValue("All");
+        notificationFilter.setOnAction(e -> loadNotifications(0));
         notificationTable = new TableView<>();
         notificationTable.setPlaceholder(new Label("No notifications yet"));
         notificationTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
@@ -1941,7 +1944,11 @@ public class UniFlowDesktopApp extends Application {
         Button previous = new Button("Previous");
         previous.setOnAction(e -> loadNotifications(Math.max(0, notificationPage - 1)));
         Button next = new Button("Next");
-        next.setOnAction(e -> loadNotifications(notificationPage + 1));
+        next.setOnAction(e -> {
+            if (notificationTotalPages == 0 || notificationPage + 1 < notificationTotalPages) {
+                loadNotifications(notificationPage + 1);
+            }
+        });
         notificationStatus = metricValue();
         HBox pager = new HBox(8, previous, notificationStatus, next);
         pager.setAlignment(Pos.CENTER_LEFT);
@@ -2007,13 +2014,13 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void loadUnreadCount() {
-        long requestId = notificationRequestSeq.incrementAndGet();
+        long requestId = unreadRequestSeq.incrementAndGet();
         sendAsync(
                 () -> authRequest("/api/v1/notifications/unread-count").GET().build(),
                 new TypeReference<UnreadCountResponse>() {
                 },
                 count -> Platform.runLater(() -> {
-                    if (requestId == notificationRequestSeq.get()) {
+                    if (requestId == unreadRequestSeq.get() && currentTokens != null) {
                         updateUnreadBadge(count.unread());
                     }
                 }),
@@ -2047,6 +2054,9 @@ public class UniFlowDesktopApp extends Application {
                     }
                     notificationPage = response.page();
                     notificationTotalPages = response.totalPages();
+                    if (currentTokens == null) {
+                        return;
+                    }
                     notificationTable.setItems(FXCollections.observableArrayList(response.content()));
                     notificationStatus.setText("Page " + (response.page() + 1) + " / "
                             + Math.max(1, response.totalPages()) + " · " + response.totalElements() + " total");
@@ -2089,7 +2099,7 @@ public class UniFlowDesktopApp extends Application {
                 new TypeReference<StudyPlanResponse>() {
                 },
                 plan -> Platform.runLater(() -> {
-                    if (requestId != scheduleRequestSeq.get()) {
+                    if (requestId != scheduleRequestSeq.get() || currentTokens == null) {
                         return;
                     }
                     scheduleTable.setItems(FXCollections.observableArrayList(plan.days()));
@@ -2124,11 +2134,18 @@ public class UniFlowDesktopApp extends Application {
                 currentTokens.accessToken(),
                 objectMapper,
                 event -> Platform.runLater(() -> {
+                    if (currentTokens == null || sessionExpired) {
+                        return;
+                    }
                     updateUnreadBadge(Long.MAX_VALUE);
                     loadUnreadCount();
-                    loadNotifications(notificationPage);
+                    loadNotifications(0);
                 }),
-                () -> Platform.runLater(this::loadUnreadCount)
+                () -> Platform.runLater(() -> {
+                    if (currentTokens != null && !sessionExpired) {
+                        loadUnreadCount();
+                    }
+                })
         );
         notificationSocket.start();
     }
@@ -2697,6 +2714,9 @@ public class UniFlowDesktopApp extends Application {
                 if (currentTokens != null && !oldRefreshToken.equals(currentTokens.refreshToken())) {
                     return currentTokens;
                 }
+                if (current == null || !oldRefreshToken.equals(current.refreshToken())) {
+                    return currentTokens;
+                }
                 currentTokens = refreshed;
                 NotificationWebSocketClient client = notificationSocket;
                 if (client != null) {
@@ -2724,6 +2744,14 @@ public class UniFlowDesktopApp extends Application {
         stopNotifications();
         if (unreadBadge != null) {
             updateUnreadBadge(0);
+        }
+        notificationRequestSeq.incrementAndGet();
+        unreadRequestSeq.incrementAndGet();
+        scheduleRequestSeq.incrementAndGet();
+        notificationPage = 0;
+        notificationTotalPages = 0;
+        if (notificationTable != null) {
+            notificationTable.getItems().clear();
         }
         if (currentTokens != null && currentTokens.refreshToken() != null) {
             try {

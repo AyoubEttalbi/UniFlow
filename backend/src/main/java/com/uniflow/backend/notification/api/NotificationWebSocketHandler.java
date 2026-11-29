@@ -53,11 +53,17 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler implement
     }
 
     @Override
-    public void handleMessage(WebSocketSession session, WebSocketMessage<?> message) throws Exception {
-        if (message instanceof TextMessage) {
-            session.sendMessage(new TextMessage("{\"type\":\"PONG\"}"));
+    public void handleMessage(WebSocketSession session, WebSocketMessage<?> message) {
+        lastPong.put(session.getId(), clock.millis());
+        try {
+            synchronized (session) {
+                if (message instanceof TextMessage) {
+                    session.sendMessage(new TextMessage("{\"type\":\"PONG\"}"));
+                }
+            }
+        } catch (IOException | RuntimeException exception) {
+            remove(session);
         }
-        session.sendMessage(new PingMessage(ByteBuffer.wrap(new byte[]{1})));
     }
 
     @Override
@@ -89,10 +95,12 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler implement
         }
         for (WebSocketSession session : userSessions) {
             try {
-                if (session.isOpen()) {
-                    session.sendMessage(new TextMessage(payload));
+                synchronized (session) {
+                    if (session.isOpen()) {
+                        session.sendMessage(new TextMessage(payload));
+                    }
                 }
-            } catch (IOException exception) {
+            } catch (IOException | RuntimeException exception) {
                 remove(session);
             }
         }
@@ -109,10 +117,12 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler implement
                     continue;
                 }
                 try {
-                    if (session.isOpen()) {
-                        session.sendMessage(new PingMessage(ByteBuffer.wrap(new byte[]{1})));
+                    synchronized (session) {
+                        if (session.isOpen()) {
+                            session.sendMessage(new PingMessage(ByteBuffer.wrap(new byte[]{1})));
+                        }
                     }
-                } catch (IOException exception) {
+                } catch (IOException | RuntimeException exception) {
                     remove(session);
                 }
             }
@@ -122,13 +132,10 @@ public class NotificationWebSocketHandler extends TextWebSocketHandler implement
     private void remove(WebSocketSession session) {
         UUID userId = (UUID) session.getAttributes().get("userId");
         if (userId != null) {
-            Set<WebSocketSession> userSessions = sessions.get(userId);
-            if (userSessions != null) {
+            sessions.computeIfPresent(userId, (ignored, userSessions) -> {
                 userSessions.remove(session);
-                if (userSessions.isEmpty()) {
-                    sessions.remove(userId);
-                }
-            }
+                return userSessions.isEmpty() ? null : userSessions;
+            });
         }
         lastPong.remove(session.getId());
     }

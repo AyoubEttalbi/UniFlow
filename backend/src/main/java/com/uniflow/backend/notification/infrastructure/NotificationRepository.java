@@ -52,4 +52,13 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     long countActiveUnreadByUserId(@Param("userId") UUID userId, @Param("now") Instant now);
 
     boolean existsByUserIdAndTypeAndDedupKey(UUID userId, String type, String dedupKey);
+
+    @Query("""
+            select n from Notification n
+            where n.deliverAt <= :now
+              and n.pushedAt is null
+              and (n.expiresAt is null or n.expiresAt > :now)
+            order by n.deliverAt asc, n.id asc
+            """)
+    java.util.List<Notification> findDueUnpushed(@Param("now") Instant now, Pageable pageable);
 }

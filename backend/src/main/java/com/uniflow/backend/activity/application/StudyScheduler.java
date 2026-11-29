@@ -43,6 +43,7 @@ public class StudyScheduler {
                 .toList();
 
         BigDecimal totalRequired = sorted.stream()
+                .filter(input -> input.dueAt() == null || !input.dueAt().isBefore(now))
                 .map(PlanInput::remainingHours)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         List<StudyPlanCollision> collisions = new ArrayList<>();
@@ -51,6 +52,8 @@ public class StudyScheduler {
             BigDecimal remaining = input.remainingHours().setScale(2, RoundingMode.HALF_UP);
             double priority = priorityScore(input);
             LocalDate dueDate = dueDate(input, lastDate);
+            boolean beyondHorizon = input.dueAt() != null
+                    && input.dueAt().atZone(ZoneOffset.UTC).toLocalDate().isAfter(lastDate);
             if (input.dueAt() != null && input.dueAt().isBefore(now)) {
                 collisions.add(new StudyPlanCollision(input.activityId(), input.title(), "PAST_DUE", remaining));
                 continue;
@@ -75,9 +78,7 @@ public class StudyScheduler {
                 index++;
             }
             if (remaining.signum() > 0) {
-                String reason = input.dueAt() == null || dueDate.isAfter(lastDate)
-                        ? "BEYOND_HORIZON"
-                        : "CAPACITY";
+                String reason = beyondHorizon ? "BEYOND_HORIZON" : "CAPACITY";
                 collisions.add(new StudyPlanCollision(input.activityId(), input.title(), reason, remaining));
             }
         }

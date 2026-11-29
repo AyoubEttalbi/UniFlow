@@ -1,12 +1,23 @@
 ALTER TABLE notifications ADD COLUMN deliver_at timestamptz;
 ALTER TABLE notifications ADD COLUMN dedup_key varchar(200);
+ALTER TABLE notifications ADD COLUMN pushed_at timestamptz;
 
 UPDATE notifications SET deliver_at = created_at WHERE deliver_at IS NULL;
+UPDATE notifications
+SET dedup_key = CASE
+    WHEN activity_id IS NOT NULL THEN 'activity-published:' || activity_id::text
+    ELSE type || ':' || id::text
+END
+WHERE dedup_key IS NULL;
 
 ALTER TABLE notifications ALTER COLUMN deliver_at SET NOT NULL;
 
 CREATE INDEX ix_notifications_user_deliver
     ON notifications (user_id, deliver_at, created_at DESC);
+
+CREATE INDEX ix_notifications_due_unpushed
+    ON notifications (deliver_at, pushed_at)
+    WHERE pushed_at IS NULL;
 
 CREATE UNIQUE INDEX ux_notifications_user_type_dedup
     ON notifications (user_id, type, dedup_key)
