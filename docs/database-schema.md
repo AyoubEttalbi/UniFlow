@@ -1,7 +1,7 @@
 # UniFlow — Database Schema Design
 
 **Engine:** PostgreSQL 16 · **Migrations:** Flyway · **Access:** Spring Data JPA
-**Status:** target schema; migrations V1, V2 and V2.1 implement 13 of 36 tables · **Last updated:** 2026-11-29
+**Status:** target schema; migrations V1, V2, V2.1 and V3 implement 19 of 36 tables · **Last updated:** 2026-11-29
 
 ---
 

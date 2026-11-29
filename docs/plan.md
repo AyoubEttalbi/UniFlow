@@ -1,7 +1,7 @@
 # UniFlow — Implementation Plan
 
 **Goal:** deliver a demo-ready, tested, full-Java academic platform in 8 weeks, with Group Intelligence as the protected differentiator.
-**Baseline:** milestones M0–M2 are complete and verified (scaffold, Docker, identity, academic structure, activities and planner).
+**Baseline:** milestones M0–M3 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups and weighted progress).
 **Working assumption:** one developer, 15–20 focused hours per week. If you have more time, pull work forward; if less, follow the cut list in §7.
 
 ---
@@ -100,11 +100,11 @@
 
 ---
 
-### M3 — Groups, tasks, and weighted progress
+### M3 — Groups, tasks, and weighted progress (done)
 
 **Goal:** the collaboration core (System B, part 1).
 
-**Deliverables**
+**Deliverables — met**
 
 - Flyway `V3__groups_and_tasks.sql`.
 - Group creation (teacher or student, per project setting), join by invite code, leader role, member removal rules.
@@ -114,7 +114,7 @@
 - Activity log for the group.
 - Desktop: group workspace, task board, task detail, progress panel.
 
-**Acceptance criteria**
+**Acceptance criteria — met**
 
 - The 65% weighted-progress example is reproduced exactly by a unit test.
 - Task weights must sum to 100 on publish; the API returns a clear validation error otherwise.
@@ -122,7 +122,7 @@
 - Two concurrent edits to the same task: one succeeds, one gets 409 (optimistic locking test).
 - Invite code is single-use per student, uppercase, and expires if configured.
 
-**Tests:** progress calculator (table-driven), membership authorization, optimistic locking, weight validation.
+**Tests:** progress calculator (table-driven), group lifecycle, invite-code single use, membership authorization, optimistic locking, weight validation, comments.
 
 **Demo:** create a group, assign four weighted tasks, move Backend to 50%, show 65%.
 

@@ -8,7 +8,7 @@
 ![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-> **Status:** milestones M0–M2 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, student planner, calendar and `.ics` export.
+> **Status:** milestones M0–M3 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, calendar, groups and weighted progress.
 
 ---
 
@@ -148,7 +148,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 
 | Document | Contents |
 | --- | --- |
-| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (13 tables migrated in M0–M2), ERDs, indexes, constraints, formulas, migration strategy |
+| [docs/database-schema.md](docs/database-schema.md) | 36-table target schema (19 tables migrated in M0–M3), ERDs, indexes, constraints, formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
 | [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
 
@@ -159,7 +159,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 - **M0 — Foundation (done):** Maven multi-module scaffold, Spring Boot + JavaFX, Docker Compose, design docs.
 - **M1 — Identity and academic structure (done):** users, roles, JWT, schools → years → semesters → modules → enrollments.
 - **M2 — Activities and planner (done):** deadlines, dashboard, calendar, `.ics`, workload, attachments, notifications.
-- **M3 — Groups and tasks:** invite codes, task board, comments, weighted progress.
+- **M3 — Groups and tasks (done):** invite codes, task board, weighted progress, activity log.
 - **M4 — Teacher workspace:** class overview, submissions, review workflow, grades.
 - **M5 — Group intelligence:** contribution, health, risk prediction, heatmap.
 - **M6 — Exam Coach:** PDF ingestion, quizzes, SM-2, mastery, readiness, grounded assistant.
