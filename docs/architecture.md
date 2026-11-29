@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; M0–M3 implement a verified subset (19 of 36 target tables, no WebSocket delivery yet).
+**Status:** target architecture; M0–M4 implement a verified subset (24 of 36 target tables, no WebSocket delivery yet).
 
 ---
 
@@ -188,8 +188,8 @@ sequenceDiagram
     S->>DB: insert submission_versions, update task_submissions, task.status=SUBMITTED
     S->>DB: insert activity_log, update project_groups.last_activity_at
     S->>E: publish SubmissionSubmittedEvent
-    S-->>C: 201 Created (version 2)
-    C-->>D: 201 Created
+    S-->>C: 200 OK (version 2)
+    C-->>D: 200 OK
     E-->>N: after commit
     N->>DB: insert notifications (teacher, leader)
     N->>W: push JSON to /user/{id}/queue

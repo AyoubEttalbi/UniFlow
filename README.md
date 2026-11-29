@@ -17,8 +17,8 @@
 Academic work is fragmented across modules, WhatsApp groups, Moodle and classroom announcements. UniFlow is built around the academic structure and automated decisions, not around a to-do list.
 
 - **Student workspace** — every module, course, TD, TP, project and exam in one dashboard, with deadlines, workload totals, a smart weekly plan and calendar export.
-- **Group intelligence** — project groups with weighted progress, verified contribution (not task-count inflation), health indicators and pace-based risk prediction. This is the differentiator.
-- **Teacher workspace** — class overview, group heatmap, at-risk list, inactive-student detection, submission review with versions and feedback history.
+- **Group intelligence** — project groups with weighted progress today; verified contribution, health indicators and pace-based risk prediction are the M5 differentiator.
+- **Teacher workspace** — class overview, at-risk list, inactive-student detection and submission review with versions and feedback history; the group heatmap is planned for M5.
 - **Exam Coach** — upload course PDFs, generate quizzes grounded in the material, review with SM-2 spaced repetition, track concept mastery and estimate exam readiness.
 - **Notifications** — basic activity inbox today; urgency-aware, preference-driven WebSocket delivery is planned for M7.
 

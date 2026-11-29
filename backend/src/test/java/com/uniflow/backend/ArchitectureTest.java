@@ -46,6 +46,7 @@ class ArchitectureTest {
                         "com.uniflow.backend.academic..",
                         "com.uniflow.backend.activity..",
                         "com.uniflow.backend.group..",
+                        "com.uniflow.backend.evaluation..",
                         "com.uniflow.backend.notification..")
                 .check(CLASSES);
     }
@@ -65,6 +66,14 @@ class ArchitectureTest {
         noClasses()
                 .that().resideInAPackage("com.uniflow.backend.activity..")
                 .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.group..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void activityMustNotDependOnEvaluation() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.activity..")
+                .should().dependOnClassesThat().resideInAPackage("com.uniflow.backend.evaluation..")
                 .check(CLASSES);
     }
 
@@ -105,6 +114,7 @@ class ArchitectureTest {
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "com.uniflow.backend.activity..",
                         "com.uniflow.backend.group..",
+                        "com.uniflow.backend.evaluation..",
                         "com.uniflow.backend.notification..")
                 .check(CLASSES);
     }

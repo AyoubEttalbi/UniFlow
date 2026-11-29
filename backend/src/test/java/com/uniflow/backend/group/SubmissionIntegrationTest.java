@@ -139,6 +139,18 @@ class SubmissionIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"));
 
+        mockMvc.perform(get("/api/v1/groups/{groupId}/progress", group.id())
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.approvedProgress").value(1.0));
+
+        mockMvc.perform(post("/api/v1/submissions/{submissionId}/review", first.id())
+                        .header("Authorization", bearer(teacherToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ReviewRequest("UNDER_REVIEW", null, null, null))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSITION"));
+
         MvcResult versionsResult = mockMvc.perform(get("/api/v1/submissions/{submissionId}/versions", first.id())
                         .header("Authorization", bearer(teacherToken)))
                 .andExpect(status().isOk())
@@ -149,17 +161,27 @@ class SubmissionIntegrationTest {
         assertThat(versions).extracting(SubmissionVersionResponse::versionNo).containsExactly(2, 1);
         assertThat(versions).extracting(SubmissionVersionResponse::fileName).contains("first.txt", "second.txt");
 
-        mockMvc.perform(get("/api/v1/submissions/{submissionId}/versions/1/download", first.id())
+        MvcResult download = mockMvc.perform(get("/api/v1/submissions/{submissionId}/versions/1/download", first.id())
                         .header("Authorization", bearer(teacherToken)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(download.getResponse().getContentAsByteArray())
+                .isEqualTo("content of first.txt".getBytes(StandardCharsets.UTF_8));
 
         MvcResult historyResult = mockMvc.perform(get("/api/v1/submissions/{submissionId}/history", first.id())
                         .header("Authorization", bearer(teacherToken)))
                 .andExpect(status().isOk())
                 .andReturn();
-        assertThat(historyResult.getResponse().getContentAsString())
-                .contains("Please fix chapter 2")
-                .contains("Well done");
+        com.fasterxml.jackson.databind.JsonNode historyNode =
+                objectMapper.readTree(historyResult.getResponse().getContentAsString());
+        List<String> feedbackList = new java.util.ArrayList<>();
+        for (com.fasterxml.jackson.databind.JsonNode node : historyNode) {
+            String value = node.path("feedback").asText();
+            if (!value.isBlank()) {
+                feedbackList.add(value);
+            }
+        }
+        assertThat(feedbackList).containsExactly("Please fix chapter 2", "Well done");
     }
 
     @Test
@@ -188,7 +210,7 @@ class SubmissionIntegrationTest {
         UUID moduleId = createStructure(List.of(studentA, studentB));
         UUID projectId = createPublishedProject(moduleId);
         createGroup(projectId, "Workspace group", studentAToken);
-        createTask(group(projectId).id());
+        createTask(group(projectId).id(), 1);
 
         mockMvc.perform(get("/api/v1/projects/{activityId}/class-overview", projectId)
                         .header("Authorization", bearer(teacherToken)))
@@ -197,6 +219,12 @@ class SubmissionIntegrationTest {
                 .andExpect(jsonPath("$.ranking.length()").value(1));
 
         mockMvc.perform(get("/api/v1/projects/{activityId}/at-risk", projectId)
+                        .header("Authorization", bearer(teacherToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].atRisk").value(true));
+
+        mockMvc.perform(get("/api/v1/projects/{activityId}/submissions", projectId)
                         .header("Authorization", bearer(teacherToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
@@ -209,6 +237,23 @@ class SubmissionIntegrationTest {
 
         mockMvc.perform(get("/api/v1/projects/{activityId}/class-overview", projectId)
                         .header("Authorization", bearer(studentAToken)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/projects/{activityId}/submissions", projectId)
+                        .header("Authorization", bearer(otherTeacherToken)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/modules/{moduleId}/announcements", moduleId)
+                        .header("Authorization", bearer(otherTeacherToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AnnouncementRequest("Nope", "Nope"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/modules/{moduleId}/grades", moduleId)
+                        .header("Authorization", bearer(otherTeacherToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GradeRequest(
+                                studentA.getId(), null, BigDecimal.ONE, BigDecimal.valueOf(20), "TEACHER", true))))
                 .andExpect(status().isForbidden());
     }
 
@@ -310,9 +355,13 @@ class SubmissionIntegrationTest {
     }
 
     private TaskResponse createTask(UUID groupId) throws Exception {
+        return createTask(groupId, 10);
+    }
+
+    private TaskResponse createTask(UUID groupId, int dueInDays) throws Exception {
         TaskRequest request = new TaskRequest(
                 "Backend", "Implement API", null, "PENDING", 0, BigDecimal.valueOf(100),
-                BigDecimal.ONE, Instant.now().plus(10, ChronoUnit.DAYS), false, null, null);
+                BigDecimal.ONE, Instant.now().plus(dueInDays, ChronoUnit.DAYS), false, null, null);
         MvcResult result = mockMvc.perform(post("/api/v1/groups/{groupId}/tasks", groupId)
                         .header("Authorization", bearer(teacherToken))
                         .contentType(MediaType.APPLICATION_JSON)

@@ -78,9 +78,10 @@ public class Grade {
         updatedAt = Instant.now();
     }
 
-    public void update(BigDecimal score, BigDecimal maxScore, Instant publishedAt) {
+    public void update(BigDecimal score, BigDecimal maxScore, GradeSource source, Instant publishedAt) {
         this.score = score;
         this.maxScore = maxScore;
+        this.source = source;
         this.publishedAt = publishedAt;
     }
 

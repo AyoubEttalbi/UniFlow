@@ -73,6 +73,7 @@ CREATE UNIQUE INDEX ux_grades_activity ON grades (module_id, student_id, activit
 CREATE UNIQUE INDEX ux_grades_module ON grades (module_id, student_id)
     WHERE activity_id IS NULL;
 CREATE INDEX ix_grades_student ON grades (student_id, published_at DESC);
+CREATE INDEX ix_grades_module_created ON grades (module_id, created_at DESC);
 
 CREATE TABLE peer_reviews (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

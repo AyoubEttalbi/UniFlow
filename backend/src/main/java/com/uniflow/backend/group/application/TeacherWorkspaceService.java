@@ -160,12 +160,19 @@ public class TeacherWorkspaceService {
                 .filter(task -> task.getDueAt() != null && task.getDueAt().isBefore(now))
                 .filter(task -> task.getStatus() != TaskStatus.APPROVED)
                 .count();
-        int blocked = (int) tasks.stream().filter(task -> task.getBlockedByTaskId() != null).count();
+        int blocked = (int) tasks.stream()
+                .filter(task -> task.getStatus() != TaskStatus.APPROVED)
+                .filter(task -> task.getBlockedByTaskId() != null)
+                .count();
         long daysUntilDue = project.dueAt() == null
                 ? 999
                 : Duration.between(now, project.dueAt()).toDays();
-        boolean atRisk = overdue > 0 || blocked > 0
-                || (daysUntilDue <= 3 && summary.studentProgress().compareTo(BigDecimal.valueOf(100)) < 0);
+        boolean nearTaskDeadline = tasks.stream()
+                .filter(task -> task.getStatus() != TaskStatus.APPROVED)
+                .anyMatch(task -> task.getDueAt() != null
+                        && Duration.between(now, task.getDueAt()).toDays() <= 3);
+        boolean atRisk = overdue > 0 || blocked > 0 || nearTaskDeadline
+                || (daysUntilDue <= 3 && summary.studentProgress().compareTo(BigDecimal.ONE) < 0);
         return new GroupOverviewResponse(
                 group.getId(),
                 group.getName(),
@@ -200,11 +207,11 @@ public class TeacherWorkspaceService {
         for (UUID studentId : studentIds) {
             Instant last = lastByStudent.get(studentId);
             if (last == null) {
-                result.add(new InactiveStudentResponse(studentId, null, null, 999));
+                result.add(new InactiveStudentResponse(studentId, null, 999));
             } else {
                 long inactiveDays = Duration.between(last, now).toDays();
                 if (inactiveDays >= days) {
-                    result.add(new InactiveStudentResponse(studentId, null, last, inactiveDays));
+                    result.add(new InactiveStudentResponse(studentId, last, inactiveDays));
                 }
             }
         }

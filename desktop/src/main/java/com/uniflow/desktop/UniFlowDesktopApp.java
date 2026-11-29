@@ -116,6 +116,8 @@ public class UniFlowDesktopApp extends Application {
     private final AtomicBoolean errorShowing = new AtomicBoolean();
     private final AtomicLong activityRequestSeq = new AtomicLong();
     private final AtomicLong groupRequestSeq = new AtomicLong();
+    private final AtomicLong submissionRequestSeq = new AtomicLong();
+    private boolean sessionExpired;
     private UserSummary currentUser;
     private TabPane tabs;
 
@@ -156,6 +158,9 @@ public class UniFlowDesktopApp extends Application {
     private TableView<GroupOverviewResponse> teacherGroupTable;
     private TableView<SubmissionQueueItem> reviewQueueTable;
     private Label teacherSummary;
+    private Button approveButton;
+    private Button requestChangesButton;
+    private Button underReviewButton;
     private VBox submissionDetailBox;
     private TableView<GroupResponse> groupTable;
     private TableView<TaskResponse> groupTaskTable;
@@ -311,7 +316,7 @@ public class UniFlowDesktopApp extends Application {
 
         tabs = new TabPane();
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
-        if (!isStudent()) {
+        if (hasTeacherRole()) {
             tabs.getTabs().add(new Tab("Teacher", buildTeacherTab()));
         }
         tabs.getTabs().addAll(
@@ -885,16 +890,16 @@ public class UniFlowDesktopApp extends Application {
                     }
                 });
 
-        Button approve = new Button("Approve");
-        approve.getStyleClass().add("primary");
-        approve.setOnAction(e -> reviewSelected("APPROVE"));
-        Button requestChanges = new Button("Request changes");
-        requestChanges.getStyleClass().add("secondary");
-        requestChanges.setOnAction(e -> reviewSelected("REQUEST_CHANGES"));
-        Button underReview = new Button("Mark under review");
-        underReview.getStyleClass().add("secondary");
-        underReview.setOnAction(e -> reviewSelected("UNDER_REVIEW"));
-        HBox actions = new HBox(8, approve, requestChanges, underReview);
+        approveButton = new Button("Approve");
+        approveButton.getStyleClass().add("primary");
+        approveButton.setOnAction(e -> reviewSelected("APPROVE"));
+        requestChangesButton = new Button("Request changes");
+        requestChangesButton.getStyleClass().add("secondary");
+        requestChangesButton.setOnAction(e -> reviewSelected("REQUEST_CHANGES"));
+        underReviewButton = new Button("Mark under review");
+        underReviewButton.getStyleClass().add("secondary");
+        underReviewButton.setOnAction(e -> reviewSelected("UNDER_REVIEW"));
+        HBox actions = new HBox(8, approveButton, requestChangesButton, underReviewButton);
 
         submissionDetailBox = new VBox(6);
         submissionDetailBox.getStyleClass().add("detail-card");
@@ -905,10 +910,15 @@ public class UniFlowDesktopApp extends Application {
         groupsLabel.getStyleClass().add("section-title");
         Label queueLabel = new Label("Review queue");
         queueLabel.getStyleClass().add("section-title");
-        VBox root = new VBox(12, teacherProjectFilter, groupsLabel, teacherGroupTable,
+        VBox content = new VBox(12, teacherProjectFilter, groupsLabel, teacherGroupTable,
                 queueLabel, reviewQueueTable, actions, submissionDetailBox, teacherSummary);
-        root.setPadding(new Insets(18));
+        content.setPadding(new Insets(18));
         VBox.setVgrow(reviewQueueTable, Priority.ALWAYS);
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("scroll-pane");
+        VBox root = new VBox(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
         return root;
     }
 
@@ -931,33 +941,91 @@ public class UniFlowDesktopApp extends Application {
         sendAsync(() -> authRequest("/api/v1/projects/" + projectId + "/submissions").GET().build(),
                 new TypeReference<List<SubmissionQueueItem>>() {
                 },
-                queue -> reviewQueueTable.setItems(FXCollections.observableArrayList(queue)),
+                queue -> {
+                    reviewQueueTable.setItems(FXCollections.observableArrayList(queue));
+                    submissionRequestSeq.incrementAndGet();
+                    submissionDetailBox.getChildren().clear();
+                    updateReviewButtons(null);
+                },
                 this::showError);
     }
 
     private void loadSubmissionDetail(UUID submissionId) {
+        long requestId = submissionRequestSeq.incrementAndGet();
+        submissionDetailBox.getChildren().clear();
         sendAsync(() -> authRequest("/api/v1/submissions/" + submissionId + "/versions").GET().build(),
                 new TypeReference<List<SubmissionVersionResponse>>() {
                 },
                 versions -> {
-                    submissionDetailBox.getChildren().setAll(versions.stream()
-                            .map(version -> new Label("v" + version.versionNo() + " — "
-                                    + version.fileName() + " (" + version.sizeBytes() + " bytes)"))
-                            .toList());
+                    if (requestId != submissionRequestSeq.get()) {
+                        return;
+                    }
+                    for (SubmissionVersionResponse version : versions) {
+                        Button download = new Button("v" + version.versionNo() + " — " + version.fileName()
+                                + " (" + version.sizeBytes() + " bytes)");
+                        download.getStyleClass().add("secondary");
+                        download.setOnAction(e -> downloadVersion(
+                                submissionId, version.versionNo(), version.fileName()));
+                        submissionDetailBox.getChildren().add(download);
+                    }
                 },
                 this::showError);
 
         sendAsync(() -> authRequest("/api/v1/submissions/" + submissionId + "/history").GET().build(),
                 new TypeReference<List<EvaluationResponse>>() {
                 },
-                history -> history.forEach(evaluation -> {
-                    if (evaluation.feedback() != null) {
-                        Label label = new Label("Feedback: " + evaluation.feedback());
-                        label.setWrapText(true);
-                        submissionDetailBox.getChildren().add(label);
+                history -> {
+                    if (requestId != submissionRequestSeq.get()) {
+                        return;
                     }
-                }),
+                    history.stream()
+                            .filter(evaluation -> evaluation.feedback() != null)
+                            .forEach(evaluation -> {
+                                Label label = new Label("Feedback: " + evaluation.feedback());
+                                label.setWrapText(true);
+                                submissionDetailBox.getChildren().add(label);
+                            });
+                },
                 this::showError);
+        updateReviewButtons(reviewQueueTable.getSelectionModel().getSelectedItem());
+    }
+
+    private void updateReviewButtons(SubmissionQueueItem item) {
+        boolean reviewable = item != null && java.util.List.of("SUBMITTED", "RESUBMITTED", "UNDER_REVIEW")
+                .contains(item.status());
+        approveButton.setDisable(!reviewable);
+        requestChangesButton.setDisable(!reviewable);
+        underReviewButton.setDisable(!reviewable);
+    }
+
+    private void downloadVersion(UUID submissionId, int versionNo, String fileName) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Save submitted file");
+        chooser.setInitialFileName(fileName);
+        File file = chooser.showSaveDialog(primaryStage);
+        if (file == null) {
+            return;
+        }
+        sendWithRetry(() -> authRequest("/api/v1/submissions/" + submissionId
+                        + "/versions/" + versionNo + "/download").GET().build(),
+                java.net.http.HttpResponse.BodyHandlers.ofByteArray())
+                .thenApply(response -> {
+                    if (response.statusCode() != 200) {
+                        throw new ApiCallException("HTTP " + response.statusCode());
+                    }
+                    return response.body();
+                })
+                .whenComplete((bytes, error) -> Platform.runLater(() -> {
+                    if (error != null) {
+                        showError(describe(error));
+                        return;
+                    }
+                    try {
+                        Files.write(file.toPath(), bytes);
+                    } catch (IOException exception) {
+                        showError("Could not save file: " + exception.getMessage());
+                    }
+                }));
     }
 
     private void reviewSelected(String decision) {
@@ -973,8 +1041,24 @@ public class UniFlowDesktopApp extends Application {
         if (feedback.isEmpty()) {
             return;
         }
-        ReviewRequest request = new ReviewRequest(
-                decision, feedback.get().trim(), null, null);
+        BigDecimal score = null;
+        BigDecimal maxScore = null;
+        if (decision.equals("APPROVE")) {
+            TextInputDialog scoreDialog = new TextInputDialog("20");
+            scoreDialog.setTitle("Review submission");
+            scoreDialog.setHeaderText("Score (leave empty for no grade)");
+            Optional<String> scoreText = scoreDialog.showAndWait();
+            if (scoreText.isPresent() && !scoreText.get().isBlank()) {
+                try {
+                    score = new BigDecimal(scoreText.get().trim());
+                    maxScore = BigDecimal.valueOf(20);
+                } catch (NumberFormatException exception) {
+                    showError("Enter a valid numeric score.");
+                    return;
+                }
+            }
+        }
+        ReviewRequest request = new ReviewRequest(decision, feedback.get().trim(), score, maxScore);
         sendAsync(() -> authRequest("/api/v1/submissions/" + item.submissionId() + "/review")
                         .POST(jsonBody(request)).build(),
                 new TypeReference<com.uniflow.shared.dto.SubmissionResponse>() {
@@ -1546,7 +1630,12 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private CompletionStage<HttpResponse<String>> sendWithRetry(Supplier<HttpRequest> requestSupplier) {
-        return httpClient.sendAsync(requestSupplier.get(), HttpResponse.BodyHandlers.ofString())
+        return sendWithRetry(requestSupplier, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private <T> CompletionStage<HttpResponse<T>> sendWithRetry(
+            Supplier<HttpRequest> requestSupplier, HttpResponse.BodyHandler<T> bodyHandler) {
+        return httpClient.sendAsync(requestSupplier.get(), bodyHandler)
                 .thenCompose(response -> {
                     if (response.statusCode() != 401 || currentTokens == null
                             || currentTokens.refreshToken() == null) {
@@ -1557,7 +1646,7 @@ public class UniFlowDesktopApp extends Application {
                     } catch (Exception exception) {
                         return CompletableFuture.completedFuture(response);
                     }
-                    return httpClient.sendAsync(requestSupplier.get(), HttpResponse.BodyHandlers.ofString());
+                    return httpClient.sendAsync(requestSupplier.get(), bodyHandler);
                 });
     }
 
@@ -1580,6 +1669,7 @@ public class UniFlowDesktopApp extends Application {
                 if (response.statusCode() != 200) {
                     currentTokens = null;
                     currentUser = null;
+                    sessionExpired = true;
                     throw new ApiCallException("Session expired: " + extractErrorMessage(response));
                 }
                 TokenResponse refreshed = objectMapper.readValue(response.body(), TokenResponse.class);
@@ -1594,6 +1684,11 @@ public class UniFlowDesktopApp extends Application {
                 throw new ApiCallException("Could not refresh session: " + exception.getMessage());
             }
         }
+    }
+
+    private boolean hasTeacherRole() {
+        return currentUser != null && currentUser.roles().stream()
+                .anyMatch(role -> role.equals("TEACHER") || role.equals("ADMIN"));
     }
 
     private boolean isStudent() {
@@ -1615,6 +1710,7 @@ public class UniFlowDesktopApp extends Application {
         }
         currentTokens = null;
         currentUser = null;
+        sessionExpired = false;
         modules.clear();
         selectedActivity = null;
         selectedGroupId = null;
@@ -1653,7 +1749,15 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void showError(String message) {
-        if (currentTokens == null || !errorShowing.compareAndSet(false, true)) {
+        boolean expired = sessionExpired;
+        if ((currentTokens == null && !expired) || !errorShowing.compareAndSet(false, true)) {
+            return;
+        }
+        if (expired) {
+            sessionExpired = false;
+            errorShowing.set(false);
+            showError("Session expired. Please log in again.");
+            showLoginView();
             return;
         }
         try {
