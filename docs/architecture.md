@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; M0–M2 implement a verified subset (13 of 36 target tables, no WebSocket delivery yet).
+**Status:** target architecture; M0–M3 implement a verified subset (19 of 36 target tables, no WebSocket delivery yet).
 
 ---
 

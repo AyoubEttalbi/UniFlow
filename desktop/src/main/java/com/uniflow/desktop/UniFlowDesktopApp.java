@@ -7,12 +7,18 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.uniflow.shared.dto.ActivityResponse;
 import com.uniflow.shared.dto.ApiError;
 import com.uniflow.shared.dto.CalendarEvent;
+import com.uniflow.shared.dto.GroupProgressResponse;
+import com.uniflow.shared.dto.GroupRequest;
+import com.uniflow.shared.dto.GroupResponse;
+import com.uniflow.shared.dto.JoinGroupRequest;
 import com.uniflow.shared.dto.LoginRequest;
 import com.uniflow.shared.dto.PageResponse;
 import com.uniflow.shared.dto.PlannerDashboardResponse;
 import com.uniflow.shared.dto.PlannerModule;
 import com.uniflow.shared.dto.RefreshRequest;
 import com.uniflow.shared.dto.TokenResponse;
+import com.uniflow.shared.dto.TaskRequest;
+import com.uniflow.shared.dto.TaskResponse;
 import com.uniflow.shared.dto.UpdateCompletionRequest;
 import com.uniflow.shared.dto.UserSummary;
 import com.uniflow.shared.dto.WorkloadItem;
@@ -136,6 +142,15 @@ public class UniFlowDesktopApp extends Application {
     private ActivityResponse selectedActivity;
     private int activityPage;
     private int activityTotalPages;
+
+    private ComboBox<ActivityResponse> projectFilter;
+    private TableView<GroupResponse> groupTable;
+    private TableView<TaskResponse> groupTaskTable;
+    private Label groupStatus;
+    private Label groupProgressLabel;
+    private Label groupMembersLabel;
+    private UUID selectedGroupId;
+    private List<ActivityResponse> projectActivities = new ArrayList<>();
 
     private YearMonth calendarMonth = YearMonth.now();
     private GridPane calendarGrid;
@@ -286,6 +301,7 @@ public class UniFlowDesktopApp extends Application {
         tabs.getTabs().addAll(
                 new Tab("Dashboard", buildDashboardTab()),
                 new Tab("Activities", buildActivitiesTab()),
+                new Tab("Groups", buildGroupsTab()),
                 new Tab("Calendar", buildCalendarTab()),
                 new Tab("Account", buildAccountTab())
         );
@@ -298,6 +314,7 @@ public class UniFlowDesktopApp extends Application {
         loadModules();
         loadDashboard();
         loadActivities(0);
+        loadProjects();
         loadCalendar();
     }
 
@@ -459,6 +476,305 @@ public class UniFlowDesktopApp extends Application {
         root.setPadding(new Insets(18));
         VBox.setVgrow(activityTable, Priority.ALWAYS);
         return root;
+    }
+
+    private VBox buildGroupsTab() {
+        projectFilter = new ComboBox<>();
+        projectFilter.setPromptText("Select a project");
+        projectFilter.setPrefWidth(260);
+        projectFilter.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.title());
+            }
+        });
+        projectFilter.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "Select a project" : item.title());
+            }
+        });
+        projectFilter.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> loadGroups());
+
+        groupTable = new TableView<>();
+        groupTable.setPlaceholder(new Label("No groups yet"));
+        groupTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<GroupResponse, String> groupName = new TableColumn<>("Group");
+        groupName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().name()));
+        TableColumn<GroupResponse, String> groupState = new TableColumn<>("Status");
+        groupState.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
+        TableColumn<GroupResponse, String> groupCount = new TableColumn<>("Members");
+        groupCount.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                String.valueOf(cell.getValue().memberCount())));
+        groupTable.getColumns().addAll(groupName, groupState, groupCount);
+        groupTable.getSelectionModel().selectedItemProperty()
+                .addListener((observable, oldValue, newValue) -> {
+                    if (newValue != null) {
+                        loadGroupDetail(newValue);
+                    }
+                });
+
+        Button create = new Button("Create group");
+        create.getStyleClass().add("primary");
+        create.setOnAction(e -> createGroup());
+        Button join = new Button("Join by code");
+        join.getStyleClass().add("secondary");
+        join.setOnAction(e -> joinGroup());
+        Button activate = new Button("Activate");
+        activate.getStyleClass().add("secondary");
+        activate.setOnAction(e -> activateGroup());
+        Button refresh = new Button("Refresh");
+        refresh.getStyleClass().add("secondary");
+        refresh.setOnAction(e -> {
+            loadGroups();
+            if (selectedGroupId != null) {
+                loadGroupDetailById(selectedGroupId);
+            }
+        });
+        HBox actions = new HBox(8, create, join, activate, refresh);
+
+        groupStatus = new Label("Select a project");
+        groupStatus.getStyleClass().add("details");
+        groupProgressLabel = metricValue();
+        groupMembersLabel = metricValue();
+        HBox metrics = new HBox(14,
+                metricCard("Weighted progress", groupProgressLabel),
+                metricCard("Members", groupMembersLabel));
+
+        groupTaskTable = new TableView<>();
+        groupTaskTable.setPlaceholder(new Label("No tasks yet"));
+        groupTaskTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<TaskResponse, String> taskTitle = new TableColumn<>("Task");
+        taskTitle.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
+        TableColumn<TaskResponse, String> taskState = new TableColumn<>("Status");
+        taskState.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
+        TableColumn<TaskResponse, String> taskProgress = new TableColumn<>("Progress");
+        taskProgress.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                cell.getValue().progressPercent() + "%"));
+        TableColumn<TaskResponse, String> taskWeight = new TableColumn<>("Weight");
+        taskWeight.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
+                formatHours(cell.getValue().weight())));
+        groupTaskTable.getColumns().addAll(taskTitle, taskState, taskProgress, taskWeight);
+        groupTaskTable.setPrefHeight(240);
+
+        Button addTask = new Button("Add task");
+        addTask.getStyleClass().add("primary");
+        addTask.setOnAction(e -> addTask());
+        Button updateTask = new Button("Update selected task");
+        updateTask.getStyleClass().add("secondary");
+        updateTask.setOnAction(e -> updateSelectedTask());
+        HBox taskActions = new HBox(8, addTask, updateTask);
+
+        VBox root = new VBox(12, projectFilter, actions, groupTable, metrics,
+                new Label("Task board"), taskActions, groupTaskTable, groupStatus);
+        root.setPadding(new Insets(18));
+        VBox.setVgrow(groupTable, Priority.ALWAYS);
+        VBox.setVgrow(groupTaskTable, Priority.ALWAYS);
+        new Label("Task board").getStyleClass().add("section-title");
+        return root;
+    }
+
+    private void loadProjects() {
+        sendAsync(() -> authRequest("/api/v1/activities?type=PROJECT&status=PUBLISHED&size=100")
+                        .GET().build(),
+                new TypeReference<PageResponse<ActivityResponse>>() {
+                },
+                result -> {
+                    projectActivities = new ArrayList<>(result.content());
+                    if (projectFilter != null) {
+                        projectFilter.getItems().setAll(projectActivities);
+                        if (!projectActivities.isEmpty()) {
+                            projectFilter.getSelectionModel().selectFirst();
+                        }
+                    }
+                },
+                error -> {
+                    if (groupStatus != null) {
+                        groupStatus.setText("Could not load projects");
+                    }
+                });
+    }
+
+    private void loadGroups() {
+        if (projectFilter == null || projectFilter.getValue() == null) {
+            groupStatus.setText("Select a project to see its groups");
+            return;
+        }
+        UUID projectId = projectFilter.getValue().id();
+        groupStatus.setText("Loading groups...");
+        sendAsync(() -> authRequest("/api/v1/projects/" + projectId + "/groups").GET().build(),
+                new TypeReference<List<GroupResponse>>() {
+                },
+                groups -> {
+                    groupTable.setItems(FXCollections.observableArrayList(groups));
+                    groupStatus.setText(groups.size() + " groups");
+                    if (groups.isEmpty()) {
+                        selectedGroupId = null;
+                        groupTaskTable.setItems(FXCollections.observableArrayList());
+                    } else {
+                        groupTable.getSelectionModel().selectFirst();
+                    }
+                },
+                error -> groupStatus.setText("Could not load groups"));
+    }
+
+    private void loadGroupDetail(GroupResponse group) {
+        selectedGroupId = group.id();
+        loadGroupDetailById(group.id());
+    }
+
+    private void loadGroupDetailById(UUID groupId) {
+        sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/progress").GET().build(),
+                new TypeReference<GroupProgressResponse>() {
+                },
+                progress -> groupProgressLabel.setText(formatNumber(progress.studentProgress())),
+                this::showError);
+
+        sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/members").GET().build(),
+                new TypeReference<List<com.uniflow.shared.dto.GroupMemberResponse>>() {
+                },
+                members -> groupMembersLabel.setText(String.valueOf(members.size())),
+                this::showError);
+
+        sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/tasks").GET().build(),
+                new TypeReference<List<TaskResponse>>() {
+                },
+                tasks -> groupTaskTable.setItems(FXCollections.observableArrayList(tasks)),
+                this::showError);
+    }
+
+    private void createGroup() {
+        if (projectFilter == null || projectFilter.getValue() == null) {
+            showError("Select a project first.");
+            return;
+        }
+        TextInputDialog dialog = new TextInputDialog("Group " + (groupTable.getItems().size() + 1));
+        dialog.setTitle("Create group");
+        dialog.setHeaderText("Group name");
+        Optional<String> name = dialog.showAndWait();
+        if (name.isEmpty() || name.get().isBlank()) {
+            return;
+        }
+        sendAsync(() -> authRequest("/api/v1/projects/" + projectFilter.getValue().id() + "/groups")
+                        .POST(jsonBody(new GroupRequest(name.get().trim(), null))).build(),
+                new TypeReference<GroupResponse>() {
+                },
+                group -> {
+                    showError("Group created. Invite code: " + group.inviteCode());
+                    loadGroups();
+                },
+                this::showError);
+    }
+
+    private void joinGroup() {
+        GroupResponse group = groupTable.getSelectionModel().getSelectedItem();
+        if (group == null) {
+            showError("Select a group first.");
+            return;
+        }
+        TextInputDialog dialog = new TextInputDialog();
+        dialog.setTitle("Join group");
+        dialog.setHeaderText("Enter the invite code for " + group.name());
+        Optional<String> code = dialog.showAndWait();
+        if (code.isEmpty() || code.get().isBlank()) {
+            return;
+        }
+        sendAsync(() -> authRequest("/api/v1/groups/" + group.id() + "/join")
+                        .POST(jsonBody(new JoinGroupRequest(code.get().trim()))).build(),
+                new TypeReference<GroupResponse>() {
+                },
+                joined -> loadGroups(),
+                this::showError);
+    }
+
+    private void activateGroup() {
+        GroupResponse group = groupTable.getSelectionModel().getSelectedItem();
+        if (group == null) {
+            showError("Select a group first.");
+            return;
+        }
+        sendAsync(() -> authRequest("/api/v1/groups/" + group.id() + "/activate")
+                        .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                new TypeReference<GroupResponse>() {
+                },
+                activated -> loadGroups(),
+                this::showError);
+    }
+
+    private void addTask() {
+        GroupResponse group = groupTable.getSelectionModel().getSelectedItem();
+        if (group == null) {
+            showError("Select a group first.");
+            return;
+        }
+        TextInputDialog titleDialog = new TextInputDialog("Backend");
+        titleDialog.setTitle("New task");
+        titleDialog.setHeaderText("Task title");
+        Optional<String> title = titleDialog.showAndWait();
+        if (title.isEmpty() || title.get().isBlank()) {
+            return;
+        }
+        TextInputDialog weightDialog = new TextInputDialog("25");
+        weightDialog.setTitle("New task");
+        weightDialog.setHeaderText("Weight (all tasks must sum to 100)");
+        Optional<String> weight = weightDialog.showAndWait();
+        if (weight.isEmpty()) {
+            return;
+        }
+        TaskRequest request = taskRequest(title.get().trim(), new BigDecimal(weight.get().trim()),
+                "PENDING", 0, null, null);
+        sendAsync(() -> authRequest("/api/v1/groups/" + group.id() + "/tasks")
+                        .POST(jsonBody(request)).build(),
+                new TypeReference<TaskResponse>() {
+                },
+                task -> {
+                    loadGroupDetailById(group.id());
+                    groupStatus.setText("Task added");
+                },
+                this::showError);
+    }
+
+    private void updateSelectedTask() {
+        TaskResponse task = groupTaskTable.getSelectionModel().getSelectedItem();
+        if (task == null) {
+            showError("Select a task first.");
+            return;
+        }
+        TextInputDialog statusDialog = new TextInputDialog(task.status());
+        statusDialog.setTitle("Update task");
+        statusDialog.setHeaderText("Status (PENDING, IN_PROGRESS, COMPLETED, SUBMITTED, APPROVED)");
+        Optional<String> status = statusDialog.showAndWait();
+        if (status.isEmpty()) {
+            return;
+        }
+        TextInputDialog progressDialog = new TextInputDialog(String.valueOf(task.progressPercent()));
+        progressDialog.setTitle("Update task");
+        progressDialog.setHeaderText("Progress percent");
+        Optional<String> progress = progressDialog.showAndWait();
+        if (progress.isEmpty()) {
+            return;
+        }
+        TaskRequest request = taskRequest(task.title(), task.weight(), status.get().trim().toUpperCase(),
+                Integer.parseInt(progress.get().trim()), task.description(), task.dueAt());
+        sendAsync(() -> authRequest("/api/v1/tasks/" + task.id())
+                        .PUT(jsonBody(request)).build(),
+                new TypeReference<TaskResponse>() {
+                },
+                updated -> {
+                    if (selectedGroupId != null) {
+                        loadGroupDetailById(selectedGroupId);
+                    }
+                },
+                this::showError);
+    }
+
+    private TaskRequest taskRequest(String title, BigDecimal weight, String status, int progress,
+                                    String description, Instant dueAt) {
+        return new TaskRequest(title, description, null, status, progress, weight,
+                BigDecimal.ONE, dueAt, false, null);
     }
 
     private VBox buildCalendarTab() {
