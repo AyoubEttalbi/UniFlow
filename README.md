@@ -8,7 +8,7 @@
 ![JavaFX](https://img.shields.io/badge/JavaFX-21-purple)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-> **Status:** milestones M0–M7 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace, group intelligence, Exam Coach, smart scheduler, notification engine, WebSocket and hardening.
+> **Status:** milestones M0–M8 complete — runnable scaffold, Docker environment, JWT authentication, academic structure, activities, planner, groups, submissions, review, teacher workspace, group intelligence, Exam Coach, smart scheduler, notification engine, WebSocket, hardening, demo seed, E2E smoke test and delivery docs.
 
 ---
 
@@ -99,10 +99,12 @@ See [docs/architecture.md](docs/architecture.md) for the full design, security m
 ### Run the backend and database
 
 ```bash
-cp .env.example .env          # set real POSTGRES_PASSWORD, JWT_SECRET and BOOTSTRAP_ADMIN_PASSWORD
+cp .env.example .env
 docker compose up -d --build
 curl http://127.0.0.1:8090/api/v1/ping
 ```
+
+`.env.example` ships demo-safe local values and enables `APP_DEMO_ENABLED=true`; the seeder creates the demo dataset on first boot. Change `POSTGRES_PASSWORD`, `JWT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` and `DEMO_SEED_PASSWORD` before any non-local use.
 
 The API is published on `127.0.0.1:8090` because `8080` is commonly occupied; change `BACKEND_PORT` in `.env` to move it. PostgreSQL is internal to the Compose network and its data lives in the `pgdata` volume.
 
@@ -113,6 +115,17 @@ mvn -pl desktop -am javafx:run
 ```
 
 The desktop defaults to `http://localhost:8090`; override it with `-Duniflow.api.base=http://host:port`.
+
+### Demo accounts
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Administrator | `admin@uniflow.edu` | `Admin1234!` |
+| Teacher | `demo.teacher@uniflow.edu` | `Demo1234!` |
+| Teacher | `demo.teacher2@uniflow.edu` | `Demo1234!` |
+| Student | `demo.student01@uniflow.edu` … `demo.student24@uniflow.edu` | `Demo1234!` |
+
+`demo.student01` sees the 21-hour workload example; `demo.teacher` sees eight demo groups and four milestones. See [docs/demo/demo-script.md](docs/demo/demo-script.md) for the five-minute walkthrough.
 
 ### Stop
 
@@ -140,7 +153,7 @@ Tests use Testcontainers, so Docker must be running. `verify` runs unit tests, i
 
 The optimized image is the default. It uses a multi-stage build, a JRE instead of a JDK, a non-root user, a layered Spring Boot jar and a BuildKit Maven cache. The Compose service also runs with a read-only root filesystem, `cap_drop: ALL`, `no-new-privileges` and a `tmpfs` for `/tmp`.
 
-A traditional single-stage JDK image was measured at 863 MB / 270 MiB and removed after the comparison; the results are recorded in [docs/architecture.md](docs/architecture.md#152-docker-image-comparison-measured-on-this-machine).
+A traditional single-stage JDK image was measured at 863 MB / 270 MiB and removed after the comparison; the results are recorded in [docs/architecture.md](docs/architecture.md#152-docker-image-comparison-measured-on-this-machine). Reproduce the two current rows with `bash scripts/measure-images.sh`.
 
 ---
 
@@ -150,7 +163,11 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 | --- | --- |
 | [docs/database-schema.md](docs/database-schema.md) | 37-table target schema (all 37 tables migrated in M0–M7), ERDs, indexes, constraints, formulas, migration strategy |
 | [docs/architecture.md](docs/architecture.md) | Module design, dependency rules, security, API conventions, WebSocket, AI retrieval, algorithms, Docker report, ADRs |
-| [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register, demo script, pilot plan |
+| [docs/plan.md](docs/plan.md) | M0–M8 roadmap, acceptance criteria, test plan, risk register |
+| [docs/demo/demo-script.md](docs/demo/demo-script.md) | Five-minute demo script and seeded accounts |
+| [docs/demo/slides.md](docs/demo/slides.md) | Presentation outline with algorithm tests and package structure |
+| [docs/pilot-checklist.md](docs/pilot-checklist.md) | Pilot session checklist and feedback prompts |
+| [docs/backup-restore.md](docs/backup-restore.md) | `pg_dump`/`pg_restore` and uploads-volume procedures |
 
 ---
 
@@ -164,7 +181,7 @@ A traditional single-stage JDK image was measured at 863 MB / 270 MiB and remove
 - **M5 — Group intelligence (done):** contribution, health, risk prediction, heatmap, anonymized peer reviews.
 - **M6 — Exam Coach (done):** PDF ingestion, TF-IDF quizzes, SM-2, mastery, readiness, grounded assistant.
 - **M7 — Smart features (done):** deadline scan, quiet hours, muted types, dedup, raw WebSocket push, smart scheduler, rate limiting, upload hardening, audit logs, permission sweep.
-- **M8 — Testing and delivery:** seed data, end-to-end tests, demo, pilot.
+- **M8 — Testing and delivery (done):** demo seed, E2E smoke test, Docker/backup scripts, demo script, slides outline and pilot checklist.
 
 The detailed plan, cut list and definition of done are in [docs/plan.md](docs/plan.md).
 

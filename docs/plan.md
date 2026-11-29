@@ -1,7 +1,7 @@
 # UniFlow — Implementation Plan
 
 **Goal:** deliver a demo-ready, tested, full-Java academic platform in 8 weeks, with Group Intelligence as the protected differentiator.
-**Baseline:** milestones M0–M7 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions, teacher workspace, group intelligence, Exam Coach, scheduler, notifications, WebSocket and hardening).
+**Baseline:** milestones M0–M8 are complete and verified (scaffold, Docker, identity, academic structure, activities, planner, groups, weighted progress, submissions, teacher workspace, group intelligence, Exam Coach, scheduler, notifications, WebSocket, hardening, demo seed, E2E smoke test and delivery docs).
 **Working assumption:** one developer, 15–20 focused hours per week. If you have more time, pull work forward; if less, follow the cut list in §7.
 
 ---
@@ -242,7 +242,7 @@
 
 ---
 
-### M8 — Testing, deployment, demo
+### M8 — Testing, deployment, demo (done)
 
 **Goal:** make it presentable and reproducible.
 
@@ -276,7 +276,7 @@
 | 5 (done) | M5 | Contribution, health, risk, heatmap |
 | 6 (done) | M6 | PDF ingestion, quizzes, SM-2, mastery, readiness |
 | 7 (done) | M7 | Scheduler, notifications, WebSocket, hardening |
-| 8 | M8 | Tests, seed data, docs, demo, pilot |
+| 8 (done) | M8 | Tests, seed data, docs, demo, pilot |
 
 If Exam Coach slips, ship quizzes + SM-2 and drop the grounded assistant. Contribution, health and risk are already shipped and are not on the cut list.
 
@@ -399,10 +399,9 @@ Prepare a fallback recording in case the live demo fails.
 
 ---
 
-## 11. Next actions (start of M8)
+## 11. Next actions (post-M8 backlog)
 
-1. Add end-to-end smoke tests for the demo path and seed a realistic dataset (year, semester, modules, groups, tasks, submissions).
-2. Finalize Docker images and Compose with backup/restore instructions.
-3. Refresh README with demo accounts, architecture diagram, image-size table and recorded demo.
-4. Prepare the pilot checklist for 20–30 classmates.
-5. Add unit/integration tests, docs update, five reviews, fixes, then commit and push M8.
+1. Attach the 5-minute desktop recording produced from `docs/demo/demo-script.md`.
+2. Re-run `bash scripts/measure-images.sh` on the presentation machine and paste current values into `docs/architecture.md`.
+3. Run the pilot with `docs/pilot-checklist.md` and collect the feedback themes.
+4. Optional follow-ups only if the pilot asks for them: Git tracking, gamification, study partners, multi-school UI.

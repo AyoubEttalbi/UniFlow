@@ -872,7 +872,7 @@ All components normalized to `[0,100]`; recency uses exponential decay over the 
 - One Flyway migration per milestone, never edited after being applied:
   `V1__identity_and_academic_structure.sql`, `V2__activities.sql`, `V2.1__activity_hardening.sql`, `V3__groups_and_tasks.sql`, `V4__evaluation.sql`, `V5__resources.sql`, `V6__exam_coach.sql`, `V7__notification_delivery_and_audit.sql`.
 - `V2__activities.sql` also creates the basic `notifications` inbox used by M2; the delivery engine, preferences and quiet hours arrive in M7.
-- Seed data lives in `R__seed_roles.sql` (repeatable); the profile-gated demo dataset (`db/demo`) is planned for M8 and is never loaded in production.
+- Seed data lives in `R__seed_roles.sql` (repeatable); the profile-gated demo dataset is created by `DemoDataSeeder` when `app.demo.enabled=true` and is never loaded in production.
 - `spring.jpa.hibernate.ddl-auto=validate`; Hibernate never owns the schema.
 - Expand/contract for breaking changes: add nullable column → backfill → switch reads → drop old column in a later release.
 - Indexes are created in the same migration as the table they serve; new query paths require an `EXPLAIN` review before adding an index.
