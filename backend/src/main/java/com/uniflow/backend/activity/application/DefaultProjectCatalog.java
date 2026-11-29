@@ -5,6 +5,8 @@ import com.uniflow.backend.activity.domain.ActivityType;
 import com.uniflow.backend.activity.infrastructure.ActivityRepository;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +25,15 @@ public class DefaultProjectCatalog implements ProjectCatalog {
                 .filter(activity -> activity.getType() == ActivityType.PROJECT)
                 .filter(activity -> activity.getSchoolId().equals(schoolId))
                 .map(this::toInfo);
+    }
+
+    @Override
+    public List<ProjectInfo> findProjects(UUID schoolId, Collection<UUID> activityIds) {
+        return activityRepository.findAllById(activityIds).stream()
+                .filter(activity -> activity.getType() == ActivityType.PROJECT)
+                .filter(activity -> activity.getSchoolId().equals(schoolId))
+                .map(this::toInfo)
+                .toList();
     }
 
     private ProjectInfo toInfo(Activity activity) {

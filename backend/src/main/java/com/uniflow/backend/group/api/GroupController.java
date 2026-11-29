@@ -62,6 +62,15 @@ public class GroupController {
         return groupService.joinGroup(principal, groupId, request);
     }
 
+    @PostMapping("/groups/resolve-invite")
+    @PreAuthorize("hasRole('STUDENT')")
+    public GroupResponse resolveInvite(
+            @AuthenticationPrincipal SecurityPrincipal principal,
+            @Valid @RequestBody JoinGroupRequest request
+    ) {
+        return groupService.resolveInviteCode(principal, request.inviteCode());
+    }
+
     @GetMapping("/groups/{groupId}")
     public GroupResponse getGroup(
             @AuthenticationPrincipal SecurityPrincipal principal,

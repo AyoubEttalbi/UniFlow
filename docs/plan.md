@@ -109,7 +109,7 @@
 - Flyway `V3__groups_and_tasks.sql`.
 - Group creation (teacher or student, per project setting), join by invite code, leader role, member removal rules.
 - Task CRUD, assignment, weights, estimated hours, due dates, `progress_percent`, milestones, blockers.
-- Comments with threading; attachments on tasks.
+- Comments with threading.
 - Weighted progress at three levels (student / submitted / approved).
 - Activity log for the group.
 - Desktop: group workspace, task board, task detail, progress panel.

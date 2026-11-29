@@ -17,6 +17,7 @@ import com.uniflow.shared.dto.PlannerDashboardResponse;
 import com.uniflow.shared.dto.PlannerModule;
 import com.uniflow.shared.dto.RefreshRequest;
 import com.uniflow.shared.dto.TokenResponse;
+import com.uniflow.shared.dto.TaskProgressRequest;
 import com.uniflow.shared.dto.TaskRequest;
 import com.uniflow.shared.dto.TaskResponse;
 import com.uniflow.shared.dto.UpdateCompletionRequest;
@@ -108,6 +109,7 @@ public class UniFlowDesktopApp extends Application {
     private final Object refreshLock = new Object();
     private final AtomicBoolean errorShowing = new AtomicBoolean();
     private final AtomicLong activityRequestSeq = new AtomicLong();
+    private final AtomicLong groupRequestSeq = new AtomicLong();
     private UserSummary currentUser;
     private TabPane tabs;
 
@@ -534,6 +536,10 @@ public class UniFlowDesktopApp extends Application {
                 loadGroupDetailById(selectedGroupId);
             }
         });
+        join.setVisible(isStudent());
+        join.setManaged(isStudent());
+        activate.setVisible(!isStudent());
+        activate.setManaged(!isStudent());
         HBox actions = new HBox(8, create, join, activate, refresh);
 
         groupStatus = new Label("Select a project");
@@ -568,12 +574,13 @@ public class UniFlowDesktopApp extends Application {
         updateTask.setOnAction(e -> updateSelectedTask());
         HBox taskActions = new HBox(8, addTask, updateTask);
 
+        Label taskBoardLabel = new Label("Task board");
+        taskBoardLabel.getStyleClass().add("section-title");
         VBox root = new VBox(12, projectFilter, actions, groupTable, metrics,
-                new Label("Task board"), taskActions, groupTaskTable, groupStatus);
+                taskBoardLabel, taskActions, groupTaskTable, groupStatus);
         root.setPadding(new Insets(18));
         VBox.setVgrow(groupTable, Priority.ALWAYS);
         VBox.setVgrow(groupTaskTable, Priority.ALWAYS);
-        new Label("Task board").getStyleClass().add("section-title");
         return root;
     }
 
@@ -627,22 +634,35 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void loadGroupDetailById(UUID groupId) {
+        long requestId = groupRequestSeq.incrementAndGet();
         sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/progress").GET().build(),
                 new TypeReference<GroupProgressResponse>() {
                 },
-                progress -> groupProgressLabel.setText(formatNumber(progress.studentProgress())),
+                progress -> {
+                    if (requestId == groupRequestSeq.get()) {
+                        groupProgressLabel.setText(formatNumber(progress.studentProgress()));
+                    }
+                },
                 this::showError);
 
         sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/members").GET().build(),
                 new TypeReference<List<com.uniflow.shared.dto.GroupMemberResponse>>() {
                 },
-                members -> groupMembersLabel.setText(String.valueOf(members.size())),
+                members -> {
+                    if (requestId == groupRequestSeq.get()) {
+                        groupMembersLabel.setText(String.valueOf(members.size()));
+                    }
+                },
                 this::showError);
 
         sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/tasks").GET().build(),
                 new TypeReference<List<TaskResponse>>() {
                 },
-                tasks -> groupTaskTable.setItems(FXCollections.observableArrayList(tasks)),
+                tasks -> {
+                    if (requestId == groupRequestSeq.get()) {
+                        groupTaskTable.setItems(FXCollections.observableArrayList(tasks));
+                    }
+                },
                 this::showError);
     }
 
@@ -663,30 +683,31 @@ public class UniFlowDesktopApp extends Application {
                 new TypeReference<GroupResponse>() {
                 },
                 group -> {
-                    showError("Group created. Invite code: " + group.inviteCode());
                     loadGroups();
+                    showInfo("Group created", "Invite code: " + group.inviteCode());
                 },
                 this::showError);
     }
 
     private void joinGroup() {
-        GroupResponse group = groupTable.getSelectionModel().getSelectedItem();
-        if (group == null) {
-            showError("Select a group first.");
-            return;
-        }
         TextInputDialog dialog = new TextInputDialog();
         dialog.setTitle("Join group");
-        dialog.setHeaderText("Enter the invite code for " + group.name());
+        dialog.setHeaderText("Enter the invite code shared by the group leader");
         Optional<String> code = dialog.showAndWait();
         if (code.isEmpty() || code.get().isBlank()) {
             return;
         }
-        sendAsync(() -> authRequest("/api/v1/groups/" + group.id() + "/join")
-                        .POST(jsonBody(new JoinGroupRequest(code.get().trim()))).build(),
+        JoinGroupRequest request = new JoinGroupRequest(code.get().trim());
+        sendAsync(() -> authRequest("/api/v1/groups/resolve-invite")
+                        .POST(jsonBody(request)).build(),
                 new TypeReference<GroupResponse>() {
                 },
-                joined -> loadGroups(),
+                resolved -> sendAsync(() -> authRequest("/api/v1/groups/" + resolved.id() + "/join")
+                                .POST(jsonBody(request)).build(),
+                        new TypeReference<GroupResponse>() {
+                        },
+                        joined -> loadGroups(),
+                        this::showError),
                 this::showError);
     }
 
@@ -724,7 +745,14 @@ public class UniFlowDesktopApp extends Application {
         if (weight.isEmpty()) {
             return;
         }
-        TaskRequest request = taskRequest(title.get().trim(), new BigDecimal(weight.get().trim()),
+        BigDecimal parsedWeight;
+        try {
+            parsedWeight = new BigDecimal(weight.get().trim());
+        } catch (NumberFormatException exception) {
+            showError("Enter a valid numeric weight.");
+            return;
+        }
+        TaskRequest request = taskRequest(title.get().trim(), parsedWeight,
                 "PENDING", 0, null, null);
         sendAsync(() -> authRequest("/api/v1/groups/" + group.id() + "/tasks")
                         .POST(jsonBody(request)).build(),
@@ -757,10 +785,17 @@ public class UniFlowDesktopApp extends Application {
         if (progress.isEmpty()) {
             return;
         }
-        TaskRequest request = taskRequest(task.title(), task.weight(), status.get().trim().toUpperCase(),
-                Integer.parseInt(progress.get().trim()), task.description(), task.dueAt());
-        sendAsync(() -> authRequest("/api/v1/tasks/" + task.id())
-                        .PUT(jsonBody(request)).build(),
+        int parsedProgress;
+        try {
+            parsedProgress = Integer.parseInt(progress.get().trim());
+        } catch (NumberFormatException exception) {
+            showError("Enter a valid progress percentage.");
+            return;
+        }
+        TaskProgressRequest request = new TaskProgressRequest(
+                status.get().trim().toUpperCase(), parsedProgress, task.version());
+        sendAsync(() -> authRequest("/api/v1/tasks/" + task.id() + "/progress")
+                        .method("PATCH", jsonBody(request)).build(),
                 new TypeReference<TaskResponse>() {
                 },
                 updated -> {
@@ -774,7 +809,7 @@ public class UniFlowDesktopApp extends Application {
     private TaskRequest taskRequest(String title, BigDecimal weight, String status, int progress,
                                     String description, Instant dueAt) {
         return new TaskRequest(title, description, null, status, progress, weight,
-                BigDecimal.ONE, dueAt, false, null);
+                BigDecimal.ONE, dueAt, false, null, null);
     }
 
     private VBox buildCalendarTab() {
@@ -1405,6 +1440,8 @@ public class UniFlowDesktopApp extends Application {
         currentUser = null;
         modules.clear();
         selectedActivity = null;
+        selectedGroupId = null;
+        groupRequestSeq.incrementAndGet();
         activityPage = 0;
         activityTotalPages = 0;
         activityRequestSeq.incrementAndGet();
@@ -1428,6 +1465,14 @@ public class UniFlowDesktopApp extends Application {
             current = current.getCause();
         }
         return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
+    }
+
+    private void showInfo(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("UniFlow");
+        alert.setHeaderText(title);
+        alert.setContentText(message);
+        alert.showAndWait();
     }
 
     private void showError(String message) {

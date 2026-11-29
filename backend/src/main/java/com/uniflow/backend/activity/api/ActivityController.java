@@ -2,7 +2,6 @@ package com.uniflow.backend.activity.api;
 
 import com.uniflow.backend.activity.application.ActivityService;
 import com.uniflow.backend.activity.application.PlannerService;
-import com.uniflow.backend.activity.domain.ActivityAttachment;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.shared.dto.ActivityRequest;
 import com.uniflow.shared.dto.ActivityResponse;
@@ -165,15 +164,14 @@ public class ActivityController {
                 activityId,
                 attachmentId
         );
-        ActivityAttachment attachment = downloaded.attachment();
         MediaType mediaType;
         try {
-            mediaType = MediaType.parseMediaType(attachment.getContentType());
+            mediaType = MediaType.parseMediaType(downloaded.contentType());
         } catch (InvalidMediaTypeException exception) {
             mediaType = MediaType.APPLICATION_OCTET_STREAM;
         }
         ContentDisposition disposition = ContentDisposition.attachment()
-                .filename(attachment.getFileName(), StandardCharsets.UTF_8)
+                .filename(downloaded.fileName(), StandardCharsets.UTF_8)
                 .build();
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())

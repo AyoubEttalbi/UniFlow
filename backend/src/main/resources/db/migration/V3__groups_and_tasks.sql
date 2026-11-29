@@ -15,9 +15,11 @@ CREATE TABLE project_groups (
     created_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     version BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (activity_id, name)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX ux_project_groups_activity_name_ci
+    ON project_groups (activity_id, lower(name));
 
 CREATE INDEX ix_project_groups_school_activity ON project_groups (school_id, activity_id);
 CREATE INDEX ix_project_groups_activity_status ON project_groups (activity_id, status);
@@ -61,7 +63,7 @@ CREATE TABLE tasks (
     status VARCHAR(16) NOT NULL DEFAULT 'PENDING'
         CHECK (status IN ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'SUBMITTED', 'APPROVED')),
     progress_percent SMALLINT NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100),
-    weight NUMERIC(5,2) NOT NULL DEFAULT 0 CHECK (weight > 0 AND weight <= 100),
+    weight NUMERIC(5,2) NOT NULL CHECK (weight > 0 AND weight <= 100),
     estimated_hours NUMERIC(6,2) NOT NULL DEFAULT 0 CHECK (estimated_hours >= 0),
     due_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
@@ -106,3 +108,14 @@ CREATE TABLE activity_logs (
 
 CREATE INDEX ix_activity_logs_group_created ON activity_logs (group_id, created_at DESC);
 CREATE INDEX ix_activity_logs_school_created ON activity_logs (school_id, created_at DESC);
+CREATE INDEX ix_activity_logs_actor_created ON activity_logs (actor_id, created_at DESC);
+
+CREATE INDEX ix_tasks_assignee_status ON tasks (assignee_member_id, status)
+    WHERE assignee_member_id IS NOT NULL;
+CREATE INDEX ix_tasks_due_open ON tasks (due_at) WHERE status <> 'APPROVED';
+CREATE INDEX ix_tasks_group_milestone ON tasks (group_id, is_milestone);
+CREATE INDEX ix_tasks_blocked_by ON tasks (blocked_by_task_id) WHERE blocked_by_task_id IS NOT NULL;
+CREATE INDEX ix_group_invite_redemptions_group ON group_invite_redemptions (group_id);
+CREATE INDEX ix_task_comments_author ON task_comments (author_id);
+CREATE INDEX ix_task_comments_parent ON task_comments (parent_comment_id) WHERE parent_comment_id IS NOT NULL;
+CREATE INDEX ix_group_members_student_active ON group_members (student_id);

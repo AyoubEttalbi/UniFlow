@@ -126,4 +126,27 @@ class ArchitectureTest {
                         "com.uniflow.backend.identity.domain..")
                 .check(CLASSES);
     }
+    @Test
+    void groupMustNotDependOnOtherDomainsInternals() {
+        noClasses()
+                .that().resideInAPackage("com.uniflow.backend.group..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "com.uniflow.backend.identity.infrastructure..",
+                        "com.uniflow.backend.identity.domain..",
+                        "com.uniflow.backend.academic.infrastructure..",
+                        "com.uniflow.backend.academic.domain..",
+                        "com.uniflow.backend.notification..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void controllersMustNotDependOnDomainEntities() {
+        noClasses()
+                .that().resideInAPackage("..api..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..domain..")
+                .allowEmptyShould(true)
+                .check(CLASSES);
+    }
+
 }
