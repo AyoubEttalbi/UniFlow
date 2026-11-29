@@ -75,12 +75,14 @@ public final class GroupHealthAnalyzer {
             Map.Entry<UUID, BigDecimal> heaviest = effortByMember.entrySet().stream()
                     .max(Map.Entry.comparingByValue())
                     .orElseThrow();
-            BigDecimal share = heaviest.getValue().multiply(BigDecimal.valueOf(100))
-                    .divide(assignedTotal, 0, RoundingMode.HALF_UP);
-            if (share.compareTo(IMBALANCE_THRESHOLD.multiply(BigDecimal.valueOf(100))) >= 0) {
+            BigDecimal share = heaviest.getValue()
+                    .divide(assignedTotal, 8, RoundingMode.HALF_UP);
+            if (share.compareTo(IMBALANCE_THRESHOLD) >= 0) {
                 String label = memberLabels.getOrDefault(heaviest.getKey(), "A member");
+                int percent = share.multiply(BigDecimal.valueOf(100))
+                        .setScale(0, RoundingMode.HALF_UP).intValue();
                 flags.add(new Flag("WORKLOAD_IMBALANCE", "Uneven workload",
-                        label + " holds " + share.intValue() + "% of the remaining assigned work."));
+                        label + " holds " + percent + "% of the remaining assigned work."));
             }
         }
 

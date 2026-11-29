@@ -40,12 +40,14 @@ public final class RiskPredictor {
             status = "ON_TRACK";
             projectedFinish = now;
             explanation = "All work is approved, so the group is on track.";
-        } else if (velocity.signum() > 0) {
-            long days = remaining.divide(velocity, 0, RoundingMode.CEILING).longValueExact();
+        } else if (approvedRecent.signum() > 0) {
+            long days = remaining.multiply(BigDecimal.valueOf(VELOCITY_WINDOW_DAYS))
+                    .divide(approvedRecent, 0, RoundingMode.CEILING).longValueExact();
             projectedFinish = now.plus(Duration.ofDays(days));
             if (projectDeadline == null || !projectedFinish.isAfter(projectDeadline)) {
                 status = "ON_TRACK";
-            } else if (!projectedFinish.isAfter(projectDeadline.plus(Duration.ofDays(3)))) {
+            } else if (projectedFinish.isBefore(projectDeadline.plus(Duration.ofDays(3)))
+                    || projectedFinish.equals(projectDeadline.plus(Duration.ofDays(3)))) {
                 status = "AT_RISK";
             } else {
                 status = "BEHIND";
@@ -56,14 +58,13 @@ public final class RiskPredictor {
             boolean overdue = work.stream()
                     .filter(task -> task.status() != TaskStatus.APPROVED)
                     .anyMatch(task -> task.dueAt() != null && task.dueAt().isBefore(now));
-            long daysUntilDeadline = projectDeadline == null
-                    ? Long.MAX_VALUE
-                    : Duration.between(now, projectDeadline).toDays();
+            boolean deadlineClose = projectDeadline != null
+                    && !projectDeadline.isAfter(now.plus(Duration.ofDays(3)));
             boolean startedRecently = groupCreatedAt != null
                     && Duration.between(groupCreatedAt, now).toDays() < VELOCITY_WINDOW_DAYS
                     && lastActivityAt != null
                     && !lastActivityAt.isBefore(now.minus(Duration.ofDays(3)));
-            if ((projectDeadline != null && now.isAfter(projectDeadline)) || overdue || daysUntilDeadline <= 3) {
+            if ((projectDeadline != null && now.isAfter(projectDeadline)) || overdue || deadlineClose) {
                 status = "BEHIND";
             } else if (startedRecently && !overdue) {
                 status = "ON_TRACK";
@@ -74,7 +75,8 @@ public final class RiskPredictor {
         }
 
         int daysLate = 0;
-        if (projectedFinish != null && projectDeadline != null && projectedFinish.isAfter(projectDeadline)) {
+        if (remaining.signum() > 0 && projectedFinish != null && projectDeadline != null
+                && projectedFinish.isAfter(projectDeadline)) {
             double millis = Duration.between(projectDeadline, projectedFinish).toMillis();
             daysLate = (int) Math.ceil(millis / 86_400_000.0);
         }

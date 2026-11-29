@@ -11,6 +11,7 @@ import com.uniflow.backend.group.domain.RiskPredictor;
 import com.uniflow.backend.group.domain.SubmissionStatus;
 import com.uniflow.backend.group.domain.Task;
 import com.uniflow.backend.group.domain.TaskAnalysisInput;
+import com.uniflow.backend.group.domain.TaskStatus;
 import com.uniflow.backend.group.domain.TaskSubmission;
 import com.uniflow.backend.group.infrastructure.ActivityLogRepository;
 import com.uniflow.backend.group.infrastructure.GroupMemberRepository;
@@ -36,6 +37,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -89,10 +91,7 @@ public class GroupIntelligenceService {
     @Transactional(readOnly = true)
     public GroupIntelligenceResponse intelligence(SecurityPrincipal principal, UUID groupId) {
         Context context = context(principal, groupId);
-        return new GroupIntelligenceResponse(
-                contribution(context),
-                health(context),
-                risk(context));
+        return new GroupIntelligenceResponse(contribution(context), health(context), risk(context));
     }
 
     @Transactional(readOnly = true)
@@ -125,15 +124,8 @@ public class GroupIntelligenceService {
         Map<UUID, List<GroupMember>> membersByGroup = memberRepository
                 .findAllByGroupIdInAndLeftAtIsNull(groupIds)
                 .stream().collect(Collectors.groupingBy(GroupMember::getGroupId));
-        Map<UUID, Map<UUID, Instant>> activityByGroup = logRepository
-                .findAllByGroupIdInAndCreatedAtAfter(groupIds,
-                        clock.instant().minus(Duration.ofDays(ACTIVITY_LOOKBACK_DAYS)))
-                .stream()
-                .filter(log -> log.getGroupId() != null && log.getActorId() != null)
-                .collect(Collectors.groupingBy(
-                        ActivityLog::getGroupId,
-                        Collectors.toMap(ActivityLog::getActorId, ActivityLog::getCreatedAt,
-                                (a, b) -> a.isAfter(b) ? a : b)));
+        Map<UUID, List<ActivityLog>> logsByGroup = recentLogs(groupIds)
+                .stream().collect(Collectors.groupingBy(ActivityLog::getGroupId));
 
         LinkedHashSet<String> milestones = new LinkedHashSet<>();
         for (ProjectGroup group : groups) {
@@ -148,25 +140,26 @@ public class GroupIntelligenceService {
         for (ProjectGroup group : groups) {
             List<Task> tasks = tasksByGroup.getOrDefault(group.getId(), List.of());
             List<GroupMember> members = membersByGroup.getOrDefault(group.getId(), List.of());
+            List<ActivityLog> logs = logsByGroup.getOrDefault(group.getId(), List.of());
             Map<UUID, String> labels = labels(members);
-            Map<UUID, Instant> lastActivity = activityByGroup.getOrDefault(group.getId(), Map.of());
+            List<TaskAnalysisInput> inputs = tasks.stream().map(TaskAnalysisInput::from).toList();
             GroupHealthAnalyzer.Result healthResult = new GroupHealthAnalyzer().analyze(
                     group.getId(),
-                    tasks.stream().map(TaskAnalysisInput::from).toList(),
+                    inputs,
                     members.stream().map(GroupMember::getId).toList(),
                     labels,
-                    lastActivity,
+                    lastActivityByMember(members, logs),
                     progressCalculator.calculate(tasks).studentProgress(),
                     now,
                     project.dueAt(),
                     INACTIVITY_DAYS);
             RiskPredictor.Result riskResult = new RiskPredictor().predict(
                     group.getId(),
-                    tasks.stream().map(TaskAnalysisInput::from).toList(),
+                    inputs,
                     now,
                     project.dueAt(),
                     group.getCreatedAt(),
-                    group.getLastActivityAt());
+                    lastGroupActivity(logs, group.getLastActivityAt()));
             List<HeatmapCellResponse> cells = milestoneTitles.stream()
                     .map(title -> toCell(title, tasks))
                     .toList();
@@ -178,28 +171,56 @@ public class GroupIntelligenceService {
 
     private Context context(SecurityPrincipal principal, UUID groupId) {
         ProjectGroup group = accessService.requireGroup(groupId);
-        accessService.requireViewGroup(principal, group);
-        ProjectCatalog.ProjectInfo project = accessService.requireGroupProject(principal, group);
+        ProjectCatalog.ProjectInfo project = accessService.requireViewGroup(principal, group);
         List<Task> tasks = taskRepository.findAllByGroupIdOrderByCreatedAtAsc(groupId);
         List<GroupMember> members = memberRepository.findAllByGroupIdAndLeftAtIsNullOrderByJoinedAtAsc(groupId);
-        Instant now = clock.instant();
-        Map<UUID, Instant> lastActivity = logRepository
-                .findAllByGroupIdInAndCreatedAtAfter(List.of(groupId),
-                        now.minus(Duration.ofDays(ACTIVITY_LOOKBACK_DAYS)))
-                .stream()
-                .filter(log -> log.getActorId() != null)
-                .collect(Collectors.toMap(ActivityLog::getActorId, ActivityLog::getCreatedAt,
-                        (a, b) -> a.isAfter(b) ? a : b));
-        return new Context(group, project, tasks, members, labels(members), lastActivity, now);
+        List<ActivityLog> logs = recentLogs(List.of(groupId));
+        return new Context(
+                group,
+                project,
+                tasks,
+                members,
+                labels(members),
+                lastActivityByMember(members, logs),
+                lastGroupActivity(logs, group.getLastActivityAt()),
+                clock.instant());
+    }
+
+    private List<ActivityLog> recentLogs(Collection<UUID> groupIds) {
+        if (groupIds.isEmpty()) {
+            return List.of();
+        }
+        return logRepository.findAllByGroupIdInAndCreatedAtAfter(groupIds,
+                clock.instant().minus(Duration.ofDays(ACTIVITY_LOOKBACK_DAYS)));
+    }
+
+    private Map<UUID, Instant> lastActivityByMember(List<GroupMember> members, List<ActivityLog> logs) {
+        Map<UUID, UUID> memberIdByStudent = members.stream()
+                .collect(Collectors.toMap(GroupMember::getStudentId, GroupMember::getId, (a, b) -> a));
+        Map<UUID, Instant> result = new LinkedHashMap<>();
+        for (ActivityLog log : logs) {
+            UUID memberId = log.getActorId() == null ? null : memberIdByStudent.get(log.getActorId());
+            if (memberId == null) {
+                continue;
+            }
+            result.merge(memberId, log.getCreatedAt(), (a, b) -> a.isAfter(b) ? a : b);
+        }
+        return result;
+    }
+
+    private Instant lastGroupActivity(List<ActivityLog> logs, Instant fallback) {
+        return logs.stream()
+                .map(ActivityLog::getCreatedAt)
+                .filter(java.util.Objects::nonNull)
+                .max(Instant::compareTo)
+                .orElse(fallback);
     }
 
     private ContributionResponse contribution(Context context) {
         List<Task> tasks = context.tasks();
         List<GroupMember> members = context.members();
         Map<UUID, UUID> memberIdByStudent = members.stream()
-                .collect(Collectors.toMap(GroupMember::getStudentId, GroupMember::getId));
-        Map<UUID, UUID> studentIdByMember = members.stream()
-                .collect(Collectors.toMap(GroupMember::getId, GroupMember::getStudentId));
+                .collect(Collectors.toMap(GroupMember::getStudentId, GroupMember::getId, (a, b) -> a));
         Map<UUID, UUID> assigneeByTask = tasks.stream()
                 .filter(task -> task.getAssigneeMemberId() != null)
                 .collect(Collectors.toMap(Task::getId, Task::getAssigneeMemberId));
@@ -210,21 +231,8 @@ public class GroupIntelligenceService {
         Map<UUID, BigDecimal> effortByMember = new HashMap<>();
         Map<UUID, UUID> submissionToMember = new LinkedHashMap<>();
         for (Task task : tasks) {
-            if (task.getStatus() == com.uniflow.backend.group.domain.TaskStatus.APPROVED
-                    && task.getAssigneeMemberId() != null) {
+            if (task.getStatus() == TaskStatus.APPROVED && task.getAssigneeMemberId() != null) {
                 effortByMember.merge(task.getAssigneeMemberId(), safe(task.getEstimatedHours()), BigDecimal::add);
-            }
-        }
-        for (TaskSubmission submission : submissions) {
-            if (submission.getStatus() != SubmissionStatus.APPROVED) {
-                continue;
-            }
-            UUID memberId = assigneeByTask.get(submission.getTaskId());
-            if (memberId == null) {
-                memberId = memberIdByStudent.get(submission.getSubmittedBy());
-            }
-            if (memberId != null) {
-                deliverablesByMember.merge(memberId, 1L, Long::sum);
             }
         }
         for (TaskSubmission submission : submissions) {
@@ -234,6 +242,9 @@ public class GroupIntelligenceService {
             }
             if (memberId != null) {
                 submissionToMember.put(submission.getId(), memberId);
+                if (submission.getStatus() == SubmissionStatus.APPROVED) {
+                    deliverablesByMember.merge(memberId, 1L, Long::sum);
+                }
             }
         }
 
@@ -294,7 +305,7 @@ public class GroupIntelligenceService {
                 context.now(),
                 context.project().dueAt(),
                 context.group().getCreatedAt(),
-                context.group().getLastActivityAt());
+                context.lastGroupActivity());
         return new GroupRiskResponse(
                 result.groupId(),
                 result.status(),
@@ -322,7 +333,6 @@ public class GroupIntelligenceService {
 
     private MemberContributionResponse toMemberResponse(ContributionCalculator.MemberResult member) {
         return new MemberContributionResponse(
-                member.memberId(),
                 member.label(),
                 member.contribution(),
                 member.acceptedEffortShare(),
@@ -355,6 +365,7 @@ public class GroupIntelligenceService {
             List<GroupMember> members,
             Map<UUID, String> labels,
             Map<UUID, Instant> lastActivity,
+            Instant lastGroupActivity,
             Instant now
     ) {
     }

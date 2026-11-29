@@ -755,6 +755,8 @@ Only the indexes that matter for real query paths are listed; every FK also gets
 | `activity_logs` | `(group_id, created_at DESC)`, `(school_id, created_at DESC)`, `(actor_id, created_at DESC)` | project history, inactivity |
 | `audit_logs` | `(actor_id, created_at DESC)`, `(entity_type, entity_id)` | security review |
 
+M5 heatmap and contribution queries reuse the batched `...In(...)` paths above; at pilot scale (8 groups × 6 milestones) the query-count test bounds them at 15 statements, so no additional index was added. Revisit `tasks (group_id, created_at)` and `group_members (group_id, joined_at)` after an `EXPLAIN ANALYZE` on a larger dataset.
+
 ---
 
 ## 6. Derived values (not stored)

@@ -39,7 +39,7 @@ Spring Boot 3.5 modular monolith (Java 21)
         └── optional LLM API       (AiProvider)
 ```
 
-- **Modular monolith:** one deployable backend, one package per domain (`identity`, `academic`, `activity`, `group`, `evaluation`, `exam`, `resource`, `notification`, `analytics`).
+- **Modular monolith:** one deployable backend with implemented domains `identity`, `academic`, `activity`, `group`, `evaluation` and `notification`; `exam`, `resource` and `analytics` are target packages for M6–M7.
 - **Desktop client:** JavaFX 21, kept outside Docker and talking to the API over HTTP.
 - **Shared contracts:** the `shared` Maven module holds the DTOs used by both sides.
 - **Swappable AI:** pure-Java TF-IDF provider plus an optional LLM provider, behind `AiProvider`.

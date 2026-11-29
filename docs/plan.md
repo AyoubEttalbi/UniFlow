@@ -169,7 +169,7 @@
 - Risk predictor: 7-day velocity, projected finish, `ON_TRACK` / `AT_RISK` / `BEHIND`.
 - Class heatmap (groups × milestone tasks) with batched queries.
 - Desktop: health badges, contribution breakdown, heatmap, risk explanation.
-- JGit contribution adapter deliberately cut (first item on the §7 cut list).
+- JGit contribution adapter deliberately cut (second item on the §7 cut list).
 
 **Acceptance criteria — met**
 
@@ -181,7 +181,7 @@
 
 **Tests:** contribution anti-inflation, health flag matrix, risk classification boundaries, anonymized peer reviews, permission matrix, heatmap query count.
 
-**Demo:** open the red group; show member C at 5%, projected finish 4 days late, and the two blocking tasks.
+**Demo:** open the red group; show member C at 5%, a projected finish past the deadline with the lateness explained, and the two blocking tasks.
 
 ---
 
@@ -269,16 +269,16 @@
 | Week | Milestone | Output |
 | --- | --- | --- |
 | 0 (done) | M0 | Scaffold, Docker, design docs |
-| 1 | M1 | Auth, roles, academic structure |
-| 2 | M2 | Activities, dashboard, calendar, workload |
-| 3 | M3 | Groups, tasks, weighted progress |
-| 4 | M4 | Teacher workspace, submissions, review |
+| 1 (done) | M1 | Auth, roles, academic structure |
+| 2 (done) | M2 | Activities, dashboard, calendar, workload |
+| 3 (done) | M3 | Groups, tasks, weighted progress |
+| 4 (done) | M4 | Teacher workspace, submissions, review |
 | 5 (done) | M5 | Contribution, health, risk, heatmap |
 | 6 | M6 | PDF ingestion, quizzes, SM-2, readiness |
 | 7 | M7 | Scheduler, notifications, WebSocket, hardening |
 | 8 | M8 | Tests, seed data, docs, demo, pilot |
 
-If Exam Coach slips, ship quizzes + SM-2 and drop the grounded assistant. If week 5 slips, drop Git tracking and the heatmap polish, not contribution/risk.
+If Exam Coach slips, ship quizzes + SM-2 and drop the grounded assistant. Contribution, health and risk are already shipped and are not on the cut list.
 
 ---
 

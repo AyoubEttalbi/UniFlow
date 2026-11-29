@@ -58,6 +58,25 @@ class GroupHealthAnalyzerTest {
     }
 
     @Test
+    void imbalanceBoundaryDoesNotFlagAtFiftyNinePointFivePercent() {
+        UUID memberA = UUID.randomUUID();
+        UUID memberB = UUID.randomUUID();
+        TaskAnalysisInput heavy = new TaskAnalysisInput(UUID.randomUUID(), memberA, TaskStatus.IN_PROGRESS,
+                new BigDecimal("59.5"), BigDecimal.ONE, NOW.plus(5, ChronoUnit.DAYS), null, null, false);
+        TaskAnalysisInput light = new TaskAnalysisInput(UUID.randomUUID(), memberB, TaskStatus.IN_PROGRESS,
+                new BigDecimal("40.5"), BigDecimal.ONE, NOW.plus(5, ChronoUnit.DAYS), null, null, false);
+
+        GroupHealthAnalyzer.Result result = new GroupHealthAnalyzer().analyze(
+                UUID.randomUUID(), List.of(heavy, light), List.of(memberA, memberB),
+                Map.of(memberA, "Member A", memberB, "Member B"),
+                Map.of(memberA, NOW, memberB, NOW), BigDecimal.ONE, NOW, NOW.plus(10, ChronoUnit.DAYS), 7);
+
+        assertThat(result.flags()).extracting(GroupHealthAnalyzer.Flag::code)
+                .doesNotContain("WORKLOAD_IMBALANCE");
+        assertThat(result.severity()).isEqualTo("OK");
+    }
+
+    @Test
     void healthyGroupHasNoFlags() {
         UUID member = UUID.randomUUID();
         GroupHealthAnalyzer.Result result = new GroupHealthAnalyzer().analyze(

@@ -58,6 +58,13 @@ public class Evaluation {
         this.evaluatedAt = evaluatedAt == null ? Instant.now() : evaluatedAt;
     }
 
+    public void update(BigDecimal score, BigDecimal maxScore, String feedback, Instant evaluatedAt) {
+        this.score = score;
+        this.maxScore = maxScore == null ? BigDecimal.valueOf(100) : maxScore;
+        this.feedback = feedback;
+        this.evaluatedAt = evaluatedAt == null ? Instant.now() : evaluatedAt;
+    }
+
     public UUID getId() {
         return id;
     }

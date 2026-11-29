@@ -205,13 +205,13 @@ Important details:
 
 ### 5.2 Teacher opens the class heatmap
 
-1. `GET /api/v1/projects/{activityId}/overview` with the teacher’s JWT.
-2. `analytics` verifies the teacher owns the module.
-3. One projection query loads groups, milestone tasks, progress inputs and last activity in a single round trip.
-4. `ProgressCalculator` and `RiskPredictor` compute per-group values in memory.
-5. The response contains groups × milestones cells, an at-risk list and ranking; the desktop renders the heatmap.
+1. `GET /api/v1/projects/{activityId}/heatmap` with the teacher’s JWT.
+2. `GroupAccessService.requireProject` + `requireManageProject` verify module ownership.
+3. Four batched queries load groups, tasks, active members and recent activity logs for all groups at once.
+4. `ProgressCalculator`, `GroupHealthAnalyzer` and `RiskPredictor` compute per-group values in memory.
+5. The response contains milestone titles and one row per group with health severity, risk status and cells; the desktop renders the matrix.
 
-No N+1: the query returns a flat row set and the service groups it by `group_id`.
+No N+1: results are grouped by `group_id` in memory, and an integration test bounds the statement count for 8 groups × 6 milestones. At-risk lists and ranking remain on `TeacherWorkspaceService` (`/class-overview`, `/at-risk`, `/ranking`).
 
 ### 5.3 Grounded course answer
 

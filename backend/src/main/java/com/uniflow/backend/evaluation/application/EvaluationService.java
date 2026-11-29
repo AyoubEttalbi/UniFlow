@@ -128,8 +128,17 @@ public class EvaluationService implements EvaluationPort {
         if (score == null || score.signum() < 0 || maxScore.signum() <= 0 || score.compareTo(maxScore) > 0) {
             throw ApiException.badRequest("INVALID_EVALUATION", "Score must be between 0 and maxScore");
         }
-        evaluationRepository.saveAndFlush(new com.uniflow.backend.evaluation.domain.Evaluation(
-                null, groupId, memberId, principal.userId(), score, maxScore, request.feedback(), clock.instant()));
+        var existing = evaluationRepository
+                .findFirstByGroupIdAndMemberIdAndEvaluatorIdOrderByEvaluatedAtDesc(
+                        groupId, memberId, principal.userId())
+                .orElse(null);
+        if (existing == null) {
+            evaluationRepository.saveAndFlush(new com.uniflow.backend.evaluation.domain.Evaluation(
+                    null, groupId, memberId, principal.userId(), score, maxScore, request.feedback(), clock.instant()));
+        } else {
+            existing.update(score, maxScore, request.feedback(), clock.instant());
+            evaluationRepository.saveAndFlush(existing);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -169,17 +178,48 @@ public class EvaluationService implements EvaluationPort {
     @Override
     public List<TeacherScore> teacherScores(UUID groupId, Map<UUID, UUID> submissionToMember) {
         Map<UUID, UUID> mapping = submissionToMember == null ? Map.of() : submissionToMember;
-        return evaluationRepository.findAllByGroupIdOrderByEvaluatedAtDesc(groupId).stream()
-                .map(evaluation -> {
-                    UUID memberId = evaluation.getMemberId() != null
-                            ? evaluation.getMemberId()
-                            : mapping.get(evaluation.getSubmissionId());
-                    return memberId == null
-                            ? null
-                            : new TeacherScore(memberId, evaluation.getScore(), evaluation.getMaxScore());
-                })
-                .filter(java.util.Objects::nonNull)
-                .toList();
+        Map<UUID, BigDecimal> directByMember = new LinkedHashMap<>();
+        Map<UUID, BigDecimal> latestBySubmission = new LinkedHashMap<>();
+        for (com.uniflow.backend.evaluation.domain.Evaluation evaluation
+                : evaluationRepository.findAllByGroupIdOrderByEvaluatedAtDesc(groupId)) {
+            BigDecimal normalized = normalize(evaluation.getScore(), evaluation.getMaxScore());
+            if (normalized == null) {
+                continue;
+            }
+            if (evaluation.getMemberId() != null) {
+                directByMember.putIfAbsent(evaluation.getMemberId(), normalized);
+            } else if (evaluation.getSubmissionId() != null && mapping.containsKey(evaluation.getSubmissionId())) {
+                latestBySubmission.putIfAbsent(evaluation.getSubmissionId(), normalized);
+            }
+        }
+
+        Map<UUID, List<BigDecimal>> submissionScoresByMember = new LinkedHashMap<>();
+        for (Map.Entry<UUID, BigDecimal> entry : latestBySubmission.entrySet()) {
+            UUID memberId = mapping.get(entry.getKey());
+            if (directByMember.containsKey(memberId)) {
+                continue;
+            }
+            submissionScoresByMember.computeIfAbsent(memberId, ignored -> new java.util.ArrayList<>())
+                    .add(entry.getValue());
+        }
+
+        List<TeacherScore> result = new java.util.ArrayList<>();
+        directByMember.forEach((memberId, score) -> result.add(
+                new TeacherScore(memberId, score, BigDecimal.valueOf(100))));
+        submissionScoresByMember.forEach((memberId, scores) -> result.add(new TeacherScore(
+                memberId,
+                scores.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .divide(BigDecimal.valueOf(scores.size()), 8, java.math.RoundingMode.HALF_UP),
+                BigDecimal.valueOf(100))));
+        return result;
+    }
+
+    private BigDecimal normalize(BigDecimal score, BigDecimal maxScore) {
+        if (score == null || maxScore == null || maxScore.signum() <= 0) {
+            return null;
+        }
+        return score.multiply(BigDecimal.valueOf(100))
+                .divide(maxScore, 8, java.math.RoundingMode.HALF_UP);
     }
 
     private Map<UUID, String> labels(UUID groupId) {
