@@ -16,6 +16,7 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     @Query("""
             select n from Notification n
             where n.userId = :userId
+              and n.deliverAt <= :now
               and (n.expiresAt is null or n.expiresAt > :now)
             order by n.createdAt desc, n.id desc
             """)
@@ -29,6 +30,7 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
             select n from Notification n
             where n.userId = :userId
               and n.readAt is null
+              and n.deliverAt <= :now
               and (n.expiresAt is null or n.expiresAt > :now)
             order by n.createdAt desc, n.id desc
             """)
@@ -44,7 +46,10 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
             select count(n) from Notification n
             where n.userId = :userId
               and n.readAt is null
+              and n.deliverAt <= :now
               and (n.expiresAt is null or n.expiresAt > :now)
             """)
     long countActiveUnreadByUserId(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    boolean existsByUserIdAndTypeAndDedupKey(UUID userId, String type, String dedupKey);
 }

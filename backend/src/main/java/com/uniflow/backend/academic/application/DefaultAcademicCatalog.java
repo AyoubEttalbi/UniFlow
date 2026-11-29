@@ -4,6 +4,7 @@ import com.uniflow.backend.academic.domain.EnrollmentStatus;
 import com.uniflow.backend.academic.domain.Module;
 import com.uniflow.backend.academic.infrastructure.EnrollmentRepository;
 import com.uniflow.backend.academic.infrastructure.ModuleRepository;
+import com.uniflow.backend.academic.infrastructure.SchoolRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,10 +21,13 @@ public class DefaultAcademicCatalog implements AcademicCatalog {
 
     private final ModuleRepository moduleRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final SchoolRepository schoolRepository;
 
-    public DefaultAcademicCatalog(ModuleRepository moduleRepository, EnrollmentRepository enrollmentRepository) {
+    public DefaultAcademicCatalog(ModuleRepository moduleRepository, EnrollmentRepository enrollmentRepository,
+                                  SchoolRepository schoolRepository) {
         this.moduleRepository = moduleRepository;
         this.enrollmentRepository = enrollmentRepository;
+        this.schoolRepository = schoolRepository;
     }
 
     @Override
@@ -71,6 +75,14 @@ public class DefaultAcademicCatalog implements AcademicCatalog {
     public List<ModuleInfo> findModulesForSchool(UUID schoolId) {
         return moduleRepository.findAllBySchoolIdOrderByCodeAsc(schoolId).stream()
                 .map(this::toModuleInfo)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> findAllSchoolIds() {
+        return schoolRepository.findAll().stream()
+                .map(com.uniflow.backend.academic.domain.School::getId)
                 .toList();
     }
 

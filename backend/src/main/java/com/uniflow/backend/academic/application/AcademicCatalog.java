@@ -18,6 +18,8 @@ public interface AcademicCatalog {
 
     List<ModuleInfo> findModulesForSchool(UUID schoolId);
 
+    List<UUID> findAllSchoolIds();
+
     Set<UUID> findActiveStudentIds(UUID moduleId);
 
     boolean isStudentEnrolled(UUID moduleId, UUID studentId);

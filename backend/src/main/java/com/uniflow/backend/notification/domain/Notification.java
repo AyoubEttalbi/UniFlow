@@ -52,6 +52,12 @@ public class Notification {
     @Column(name = "expires_at")
     private Instant expiresAt;
 
+    @Column(name = "dedup_key", length = 200)
+    private String dedupKey;
+
+    @Column(name = "deliver_at", nullable = false)
+    private Instant deliverAt;
+
     protected Notification() {
     }
 
@@ -70,6 +76,22 @@ public class Notification {
             Instant createdAt,
             Instant expiresAt
     ) {
+        this(schoolId, userId, activityId, type, title, body, payload, null, createdAt, createdAt, expiresAt);
+    }
+
+    public Notification(
+            UUID schoolId,
+            UUID userId,
+            UUID activityId,
+            String type,
+            String title,
+            String body,
+            String payload,
+            String dedupKey,
+            Instant createdAt,
+            Instant deliverAt,
+            Instant expiresAt
+    ) {
         this.schoolId = schoolId;
         this.userId = userId;
         this.activityId = activityId;
@@ -77,7 +99,9 @@ public class Notification {
         this.title = title;
         this.body = body;
         this.payload = payload;
+        this.dedupKey = dedupKey;
         this.createdAt = createdAt;
+        this.deliverAt = deliverAt == null ? createdAt : deliverAt;
         this.expiresAt = expiresAt;
     }
 
@@ -129,6 +153,14 @@ public class Notification {
 
     public Instant getExpiresAt() {
         return expiresAt;
+    }
+
+    public String getDedupKey() {
+        return dedupKey;
+    }
+
+    public Instant getDeliverAt() {
+        return deliverAt;
     }
 
     @Override

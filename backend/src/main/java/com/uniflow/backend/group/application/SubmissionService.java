@@ -1,6 +1,7 @@
 package com.uniflow.backend.group.application;
 
 import com.uniflow.backend.common.error.ApiException;
+import com.uniflow.backend.common.event.SubmissionFeedbackEvent;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.common.storage.StorageService;
 import com.uniflow.backend.common.storage.StoredFile;
@@ -21,6 +22,7 @@ import com.uniflow.shared.dto.ReviewRequest;
 import com.uniflow.shared.dto.SubmissionQueueItem;
 import com.uniflow.shared.dto.SubmissionResponse;
 import com.uniflow.shared.dto.SubmissionVersionResponse;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -62,6 +64,7 @@ public class SubmissionService {
     private final EvaluationPort evaluationPort;
     private final StorageService storageService;
     private final GroupAccessService accessService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public SubmissionService(
@@ -74,6 +77,7 @@ public class SubmissionService {
             EvaluationPort evaluationPort,
             StorageService storageService,
             GroupAccessService accessService,
+            ApplicationEventPublisher eventPublisher,
             Clock clock
     ) {
         this.submissionRepository = submissionRepository;
@@ -85,6 +89,7 @@ public class SubmissionService {
         this.evaluationPort = evaluationPort;
         this.storageService = storageService;
         this.accessService = accessService;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -190,6 +195,12 @@ public class SubmissionService {
                     submissionId, group.getId(), principal.userId(), score, maxScore, feedback, now);
         }
         log(group, principal.userId(), "SUBMISSION_" + decision, "TASK_SUBMISSION", submissionId);
+        UUID studentId = accessService.requireStudentIdForMember(group.getId(), task.getAssigneeMemberId());
+        if (studentId != null) {
+            eventPublisher.publishEvent(new SubmissionFeedbackEvent(
+                    group.getSchoolId(), submissionId, task.getId(), studentId, principal.userId(),
+                    decision, feedback, now));
+        }
         return toResponse(submission);
     }
 
@@ -304,11 +315,50 @@ public class SubmissionService {
         if (!ALLOWED_CONTENT_TYPES.contains(contentType)) {
             throw ApiException.badRequest("INVALID_FILE_TYPE", "This file type is not allowed");
         }
+        byte[] content;
         try {
-            return file.getBytes();
+            content = file.getBytes();
         } catch (IOException exception) {
             throw new IllegalStateException("Could not read submitted file", exception);
         }
+        if (!hasValidMagicBytes(contentType, content)) {
+            throw ApiException.badRequest("INVALID_FILE_CONTENT", "File content does not match its type");
+        }
+        return content;
+    }
+
+    private boolean hasValidMagicBytes(String contentType, byte[] content) {
+        if (content.length == 0) {
+            return false;
+        }
+        return switch (contentType) {
+            case "application/pdf" -> startsWith(content, new byte[]{'%', 'P', 'D', 'F', '-'});
+            case "application/zip", "application/x-zip-compressed",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ->
+                    startsWith(content, new byte[]{'P', 'K', 3, 4})
+                            || startsWith(content, new byte[]{'P', 'K', 5, 6})
+                            || startsWith(content, new byte[]{'P', 'K', 7, 8});
+            case "image/png" -> startsWith(content,
+                    new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10});
+            case "image/jpeg" -> startsWith(content, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
+            case "text/plain", "text/markdown" -> new String(content, StandardCharsets.UTF_8)
+                    .chars().noneMatch(character -> character == 0);
+            default -> false;
+        };
+    }
+
+    private boolean startsWith(byte[] content, byte[] prefix) {
+        if (content.length < prefix.length) {
+            return false;
+        }
+        for (int index = 0; index < prefix.length; index++) {
+            if (content[index] != prefix[index]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String normalizeContentType(String contentType) {

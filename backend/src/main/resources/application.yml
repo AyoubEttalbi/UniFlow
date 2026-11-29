@@ -69,6 +69,14 @@ app:
       secret: ${JWT_SECRET:?set JWT_SECRET in the environment}
       access-token-expiration-seconds: ${JWT_ACCESS_EXPIRATION:900}
       refresh-token-expiration-seconds: ${JWT_REFRESH_EXPIRATION:604800}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    login-per-minute: ${LOGIN_RATE_LIMIT:100}
+    refresh-per-minute: ${REFRESH_RATE_LIMIT:200}
+  notification:
+    deadline-scan-interval-ms: ${DEADLINE_SCAN_INTERVAL_MS:3600000}
+    deadline-horizon-hours: ${DEADLINE_HORIZON_HOURS:48}
+    websocket-heartbeat-ms: ${WS_HEARTBEAT_MS:25000}
   bootstrap:
     admin-email: ${BOOTSTRAP_ADMIN_EMAIL:?set BOOTSTRAP_ADMIN_EMAIL in the environment}
     admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:?set BOOTSTRAP_ADMIN_PASSWORD in the environment}

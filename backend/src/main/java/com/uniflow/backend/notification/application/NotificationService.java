@@ -4,6 +4,9 @@ import com.uniflow.backend.common.error.ApiException;
 import com.uniflow.backend.common.event.ActivityPublishedEvent;
 import com.uniflow.backend.common.event.AnnouncementPublishedEvent;
 import com.uniflow.backend.common.event.MaterialPublishedEvent;
+import com.uniflow.backend.common.event.PeerReviewReceivedEvent;
+import com.uniflow.backend.common.event.SubmissionFeedbackEvent;
+import com.uniflow.backend.common.event.TaskAssignedEvent;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.notification.domain.Notification;
 import com.uniflow.backend.notification.infrastructure.NotificationRepository;
@@ -22,103 +25,107 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class NotificationService {
 
     private static final int TITLE_MAX_LENGTH = 200;
-    private static final int BATCH_SIZE = 200;
 
     private final NotificationRepository notificationRepository;
+    private final NotificationDispatcher dispatcher;
     private final Clock clock;
 
     public NotificationService(
             NotificationRepository notificationRepository,
+            NotificationDispatcher dispatcher,
             Clock clock
     ) {
         this.notificationRepository = notificationRepository;
+        this.dispatcher = dispatcher;
         this.clock = clock;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onActivityPublished(ActivityPublishedEvent event) {
-        List<UUID> studentIds = new ArrayList<>(event.studentIds());
-        if (studentIds.isEmpty()) {
-            return;
-        }
         String title = truncate("New " + event.activityType().toLowerCase() + ": " + event.title(), TITLE_MAX_LENGTH);
         String deadline = event.dueAt() == null ? "No deadline" : "Due " + event.dueAt();
         String body = truncate(event.moduleCode() + " — " + deadline, 2000);
-        String payload = "{\"activityId\":\"" + event.activityId() + "\",\"moduleId\":\"" + event.moduleId() + "\"}";
-
-        for (int from = 0; from < studentIds.size(); from += BATCH_SIZE) {
-            List<UUID> batch = studentIds.subList(from, Math.min(from + BATCH_SIZE, studentIds.size()));
-            List<Notification> notifications = batch.stream()
-                    .map(studentId -> new Notification(
-                            event.schoolId(),
-                            studentId,
-                            event.activityId(),
-                            "ACTIVITY_PUBLISHED",
-                            title,
-                            body,
-                            payload,
-                            event.publishedAt(),
-                            null
-                    ))
-                    .toList();
-            notificationRepository.saveAll(notifications);
+        Map<String, Object> payload = Map.of("activityId", event.activityId(), "moduleId", event.moduleId());
+        for (UUID studentId : event.studentIds()) {
+            dispatcher.dispatch(event.schoolId(), studentId, event.activityId(), "ACTIVITY_PUBLISHED",
+                    title, body, payload, "activity-published:" + event.activityId(), event.publishedAt());
         }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAnnouncementPublished(AnnouncementPublishedEvent event) {
-        List<UUID> studentIds = List.copyOf(event.studentIds());
-        if (studentIds.isEmpty()) {
-            return;
-        }
         String title = truncate("Announcement: " + event.title(), TITLE_MAX_LENGTH);
         String body = truncate(event.body(), 2000);
-        String payload = "{\"moduleId\":\"" + event.moduleId() + "\"}";
-        for (int from = 0; from < studentIds.size(); from += BATCH_SIZE) {
-            List<UUID> batch = studentIds.subList(from, Math.min(from + BATCH_SIZE, studentIds.size()));
-            List<Notification> notifications = batch.stream()
-                    .map(studentId -> new Notification(
-                            event.schoolId(),
-                            studentId,
-                            null,
-                            "ANNOUNCEMENT",
-                            title,
-                            body,
-                            payload,
-                            event.publishedAt(),
-                            null
-                    ))
-                    .toList();
-            notificationRepository.saveAll(notifications);
+        Map<String, Object> payload = Map.of("moduleId", event.moduleId());
+        String dedupKey = "announcement:" + event.moduleId() + ":" + event.publishedAt();
+        for (UUID studentId : event.studentIds()) {
+            dispatcher.dispatch(event.schoolId(), studentId, null, "ANNOUNCEMENT",
+                    title, body, payload, dedupKey, event.publishedAt());
         }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onMaterialPublished(MaterialPublishedEvent event) {
-        List<UUID> studentIds = List.copyOf(event.studentIds());
-        if (studentIds.isEmpty()) {
+        String title = truncate("New course material: " + event.title(), TITLE_MAX_LENGTH);
+        Map<String, Object> payload = Map.of("materialId", event.materialId(), "moduleId", event.moduleId());
+        for (UUID studentId : event.studentIds()) {
+            dispatcher.dispatch(event.schoolId(), studentId, null, "MATERIAL_PUBLISHED",
+                    title, "A new PDF is available for your module.", payload,
+                    "material-published:" + event.materialId(), event.publishedAt());
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onTaskAssigned(TaskAssignedEvent event) {
+        if (event.assigneeId() == null) {
             return;
         }
-        String title = truncate("New course material: " + event.title(), TITLE_MAX_LENGTH);
-        String body = truncate("A new PDF is available for your module.", 2000);
-        String payload = "{\"materialId\":\"" + event.materialId() + "\",\"moduleId\":\"" + event.moduleId() + "\"}";
-        for (int from = 0; from < studentIds.size(); from += BATCH_SIZE) {
-            List<UUID> batch = studentIds.subList(from, Math.min(from + BATCH_SIZE, studentIds.size()));
-            notificationRepository.saveAll(batch.stream()
-                    .map(studentId -> new Notification(
-                            event.schoolId(), studentId, null, "MATERIAL_PUBLISHED",
-                            title, body, payload, event.publishedAt(), null))
-                    .toList());
+        String title = truncate("Task assigned: " + event.taskTitle(), TITLE_MAX_LENGTH);
+        String body = truncate(event.dueAt() == null ? "A group task was assigned to you."
+                : "Due " + event.dueAt(), 2000);
+        Map<String, Object> payload = Map.of("taskId", event.taskId(), "groupId", event.groupId());
+        dispatcher.dispatch(event.schoolId(), event.assigneeId(), null, "TASK_ASSIGNED",
+                title, body, payload, "task-assigned:" + event.taskId() + ":" + event.assigneeId(),
+                event.publishedAt());
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onSubmissionFeedback(SubmissionFeedbackEvent event) {
+        if (event.studentId() == null) {
+            return;
         }
+        String title = truncate("Feedback on your submission: " + event.decision(), TITLE_MAX_LENGTH);
+        String body = truncate(event.feedback() == null ? "Your submission was reviewed." : event.feedback(), 2000);
+        Map<String, Object> payload = Map.of("submissionId", event.submissionId(), "taskId", event.taskId());
+        dispatcher.dispatch(event.schoolId(), event.studentId(), null, "SUBMISSION_FEEDBACK",
+                title, body, payload, "submission-feedback:" + event.submissionId() + ":" + event.publishedAt(),
+                event.publishedAt());
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onPeerReviewReceived(PeerReviewReceivedEvent event) {
+        if (event.recipientUserId() == null || event.recipientUserId().equals(event.reviewerUserId())) {
+            return;
+        }
+        String title = truncate("A teammate reviewed your work", TITLE_MAX_LENGTH);
+        String body = truncate(event.comment() == null ? "You received a new peer review." : event.comment(), 2000);
+        Map<String, Object> payload = Map.of("groupId", event.groupId(), "taskId", event.taskId());
+        dispatcher.dispatch(event.schoolId(), event.recipientUserId(), null, "PEER_REVIEW_RECEIVED",
+                title, body, payload, "peer-review:" + event.groupId() + ":" + event.taskId() + ":"
+                        + event.recipientUserId() + ":" + event.publishedAt(), event.publishedAt());
     }
 
     @Transactional(readOnly = true)

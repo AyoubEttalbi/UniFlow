@@ -2,7 +2,7 @@
 
 **Stack:** Java 21 · Spring Boot 3.5 · PostgreSQL 16 · JavaFX 21 · Maven · Docker
 **Style:** modular monolith + REST/WebSocket API + desktop client
-**Status:** target architecture; M0–M6 implement a verified subset (35 of 37 target tables, no WebSocket delivery yet). M5 group intelligence lives in `group.application`/`group.domain`; `resource` and `exam` are implemented in M6; the separate `analytics` package remains a future refactor.
+**Status:** target architecture; M0–M7 implement all 37 target tables including raw WebSocket delivery. M5 group intelligence lives in `group.application`/`group.domain`; `resource` and `exam` arrived in M6; M7 adds `audit`, notification preferences, dispatcher, deadline scan and the smart scheduler. The separate `analytics` package remains a future refactor.
 
 ---
 

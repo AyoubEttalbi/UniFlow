@@ -108,6 +108,15 @@
     -fx-font-weight: bold;
 }
 
+.unread-badge {
+    -fx-background-color: #ef4444;
+    -fx-text-fill: #ffffff;
+    -fx-padding: 2 7;
+    -fx-background-radius: 10;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
 .main-root {
     -fx-background-color: linear-gradient(to bottom right, #0b1120, #111c33);
 }

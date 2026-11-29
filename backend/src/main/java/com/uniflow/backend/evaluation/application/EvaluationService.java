@@ -2,6 +2,7 @@ package com.uniflow.backend.evaluation.application;
 
 import com.uniflow.backend.academic.application.AcademicCatalog;
 import com.uniflow.backend.common.error.ApiException;
+import com.uniflow.backend.common.event.PeerReviewReceivedEvent;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.evaluation.domain.Grade;
 import com.uniflow.backend.evaluation.domain.GradeSource;
@@ -16,6 +17,7 @@ import com.uniflow.shared.dto.GradeResponse;
 import com.uniflow.shared.dto.MemberEvaluationRequest;
 import com.uniflow.shared.dto.PeerReviewRequest;
 import com.uniflow.shared.dto.PeerReviewResponse;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +39,7 @@ public class EvaluationService implements EvaluationPort {
     private final AcademicCatalog academicCatalog;
     private final GroupAccessService groupAccessService;
     private final com.uniflow.backend.activity.application.ProjectCatalog projectCatalog;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public EvaluationService(
@@ -46,6 +49,7 @@ public class EvaluationService implements EvaluationPort {
             AcademicCatalog academicCatalog,
             GroupAccessService groupAccessService,
             com.uniflow.backend.activity.application.ProjectCatalog projectCatalog,
+            ApplicationEventPublisher eventPublisher,
             Clock clock
     ) {
         this.gradeRepository = gradeRepository;
@@ -54,6 +58,7 @@ public class EvaluationService implements EvaluationPort {
         this.academicCatalog = academicCatalog;
         this.groupAccessService = groupAccessService;
         this.projectCatalog = projectCatalog;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -114,8 +119,17 @@ public class EvaluationService implements EvaluationPort {
             throw ApiException.badRequest("INVALID_SCORE", "Peer review score must be between 0 and 100");
         }
         UUID taskId = groupAccessService.requireTaskInGroup(groupId, request.taskId());
+        Instant now = clock.instant();
         PeerReview review = peerReviewRepository.saveAndFlush(new PeerReview(
-                groupId, reviewerId, revieweeId, taskId, score, request.comment(), clock.instant()));
+                groupId, reviewerId, revieweeId, taskId, score, request.comment(), now));
+        UUID schoolId = taskId == null
+                ? principal.schoolId()
+                : projectCatalog.findProject(principal.schoolId(), taskId)
+                        .map(project -> project.schoolId())
+                        .orElse(principal.schoolId());
+        UUID recipientUserId = groupAccessService.requireStudentIdForMember(groupId, revieweeId);
+        eventPublisher.publishEvent(new PeerReviewReceivedEvent(
+                schoolId, groupId, taskId, principal.userId(), recipientUserId, request.comment(), now));
         return toPeerReviewResponse(review, principal, labels(groupId));
     }
 
