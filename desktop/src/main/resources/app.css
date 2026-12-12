@@ -1433,3 +1433,208 @@
     -fx-border-color: -uf-accent;
     -fx-background-color: -uf-accent-soft;
 }
+
+/* ───────────── Bento tiles (dashboard & review desk) ───────────── */
+
+.bento-page {
+    -fx-background-color: #f3f4f7;
+}
+
+.bento {
+    -fx-background-color: white;
+    -fx-background-radius: 22;
+    -fx-padding: 22 24;
+    -fx-effect: dropshadow(gaussian, rgba(17, 24, 39, 0.05), 16, 0, 0, 3);
+}
+
+.bento.clickable {
+    -fx-cursor: hand;
+}
+
+.bento.clickable:hover {
+    -fx-effect: dropshadow(gaussian, rgba(79, 70, 229, 0.16), 20, 0, 0, 5);
+}
+
+.bento-title {
+    -fx-font-size: 16px;
+    -fx-text-fill: #1f2430;
+}
+
+.bento-sub {
+    -fx-font-size: 14px;
+    -fx-text-fill: #8a8f9c;
+}
+
+.bento-hero {
+    -fx-font-size: 60px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1c1f26;
+}
+
+.bento-hero.medium {
+    -fx-font-size: 40px;
+}
+
+.bento-hero-unit {
+    -fx-font-size: 22px;
+    -fx-text-fill: #5b6070;
+}
+
+.bento-big-title {
+    -fx-font-size: 20px;
+    -fx-text-fill: #1f2430;
+    -fx-wrap-text: true;
+}
+
+.trend-dot {
+    -fx-background-radius: 99;
+}
+
+.trend-dot.up { -fx-background-color: #22c55e; }
+.trend-dot.down { -fx-background-color: #f43f5e; }
+.trend-dot .icon { -fx-stroke: white; -fx-stroke-width: 2.6; }
+
+.trend-text {
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}
+
+.trend-text.up { -fx-text-fill: #16a34a; }
+.trend-text.down { -fx-text-fill: #e11d48; }
+
+.bento-tag {
+    -fx-background-radius: 99;
+    -fx-padding: 5 14;
+    -fx-font-size: 13px;
+}
+
+.bento-tag.accent {
+    -fx-background-color: #6d5ae6;
+    -fx-text-fill: white;
+}
+
+.bento-tag.quiet {
+    -fx-background-color: #eef0f3;
+    -fx-text-fill: #2b2f3a;
+}
+
+.badge-dot {
+    -fx-background-radius: 99;
+}
+
+.badge-dot.tone-amber { -fx-background-color: #e0901a; }
+.badge-dot.tone-rose { -fx-background-color: #e11d48; }
+.badge-dot.tone-green { -fx-background-color: #16a34a; }
+.badge-dot.tone-violet { -fx-background-color: #6d5ae6; }
+.badge-dot .icon { -fx-stroke: white; }
+
+.badge-text {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.badge-text.tone-amber { -fx-text-fill: #d07f0c; }
+.badge-text.tone-rose { -fx-text-fill: #e11d48; }
+.badge-text.tone-green { -fx-text-fill: #16a34a; }
+.badge-text.tone-violet { -fx-text-fill: #6d5ae6; }
+
+.bento-stat {
+    -fx-font-size: 32px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1c1f26;
+}
+
+.bento-stat-label {
+    -fx-font-size: 14px;
+    -fx-text-fill: #5b6070;
+}
+
+.ring-callout {
+    -fx-background-color: white;
+    -fx-background-radius: 8;
+    -fx-border-color: #e6e8ee;
+    -fx-border-radius: 8;
+    -fx-padding: 5 9;
+    -fx-effect: dropshadow(gaussian, rgba(17, 24, 39, 0.10), 8, 0, 0, 2);
+}
+
+.ring-center-value {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1c1f26;
+}
+
+.bento-bar {
+    -fx-background-color: #dcd8f6;
+    -fx-background-radius: 10;
+    -fx-min-width: 22;
+}
+
+.bento-bar.highlight {
+    -fx-background-color: #6d5ae6;
+}
+
+.bento-bar.warn {
+    -fx-background-color: #fecdd3;
+}
+
+.bento-bar-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: #b4b8c3;
+}
+
+.bento-bar-label.highlight {
+    -fx-text-fill: #6d5ae6;
+    -fx-font-weight: bold;
+}
+
+.bento-row-label {
+    -fx-font-size: 14px;
+    -fx-text-fill: #1f2430;
+}
+
+.bento-row-value {
+    -fx-font-size: 14px;
+}
+
+.bento-track {
+    -fx-background-color: #f0f1f4;
+    -fx-background-radius: 6;
+    -fx-min-height: 8;
+    -fx-max-height: 8;
+}
+
+.bento-fill {
+    -fx-background-radius: 6;
+    -fx-min-height: 8;
+    -fx-max-height: 8;
+}
+
+.avatar-more {
+    -fx-background-color: #ede9fe;
+    -fx-background-radius: 99;
+    -fx-border-color: white;
+    -fx-border-width: 2;
+    -fx-border-radius: 99;
+    -fx-text-fill: #6d28d9;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.bento-legend {
+    -fx-font-size: 12px;
+    -fx-text-fill: #4b5060;
+}
+
+.bento-link {
+    -fx-background-color: white;
+    -fx-border-color: #e2e4ea;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 6 14;
+    -fx-cursor: hand;
+}
+
+.bento-link:hover {
+    -fx-background-color: #f6f7f9;
+}

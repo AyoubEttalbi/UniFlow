@@ -45,6 +45,7 @@ import com.uniflow.shared.dto.RefreshRequest;
 import com.uniflow.shared.dto.StudyDay;
 import com.uniflow.shared.dto.StudyPlanCollision;
 import com.uniflow.shared.dto.StudyPlanItem;
+import com.uniflow.shared.dto.InactiveStudentResponse;
 import com.uniflow.shared.dto.StudyPlanResponse;
 import com.uniflow.shared.dto.TokenResponse;
 import com.uniflow.shared.dto.UnreadCountResponse;
@@ -62,8 +63,10 @@ import javafx.animation.SequentialTransition;
 import javafx.animation.TranslateTransition;
 import javafx.collections.ListChangeListener;
 import javafx.scene.Node;
-import javafx.scene.chart.PieChart;
 import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ProgressBar;
@@ -78,7 +81,6 @@ import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.StackPane;
-import javafx.scene.shape.Circle;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.Window;
 import java.util.HashMap;
@@ -209,20 +211,16 @@ public class UniFlowDesktopApp extends Application {
     private Label focusValue;
     private Label focusText;
 
-    private Label totalHoursValue;
-    private Label dailyHoursValue;
-    private Label highWorkloadValue;
-    private Label farthestDeadlineValue;
-    private Label overdueValue;
     private Label overdueBannerText;
     private HBox overdueBanner;
     private boolean overdueBannerDismissed;
+    private GridPane dashboardBento;
+    private GridPane teacherBento;
+    private ClassOverviewResponse lastOverview;
+    private List<SubmissionQueueItem> lastQueue;
     private VBox todayList;
     private VBox upcomingList;
     private VBox overdueList;
-    private PieChart workloadChart;
-    private Label donutTotal;
-    private FlowPane workloadLegend;
     private Label dashboardStatus;
 
     private Label unreadBadge;
@@ -281,10 +279,6 @@ public class UniFlowDesktopApp extends Application {
     private Button requestChangesButton;
     private Button underReviewButton;
     private VBox submissionDetailBox;
-    private Label teacherGroupsValue;
-    private Label teacherRiskValue;
-    private Label teacherInactiveValue;
-    private Label teacherQueueValue;
 
     private ComboBox<ActivityResponse> intelligenceProjectFilter;
     private TableView<HeatmapRowResponse> heatmapTable;
@@ -312,6 +306,7 @@ public class UniFlowDesktopApp extends Application {
     private ListView<GroupResponse> groupTable;
     private HBox taskBoard;
     private TaskResponse selectedTask;
+    private List<TaskResponse> currentTasks = new ArrayList<>();
     private final Map<UUID, Node> taskCards = new HashMap<>();
     private ProgressBar groupProgressBar;
     private Label groupTitle;
@@ -601,22 +596,6 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private VBox buildDashboardTab() {
-        totalHoursValue = Ui.label("—", "stat-value");
-        dailyHoursValue = Ui.label("—", "stat-value");
-        overdueValue = Ui.label("—", "stat-value");
-        farthestDeadlineValue = Ui.label("—", "stat-value");
-        highWorkloadValue = Ui.label("", "stat-hint");
-
-        HBox stats = new HBox(14,
-                statCard("Remaining workload", totalHoursValue, Ui.label("hours across all activities", "stat-hint"),
-                        Ui.Icon.TIMER, "violet"),
-                statCard("Recommended today", dailyHoursValue, Ui.label("to stay on track", "stat-hint"),
-                        Ui.Icon.ZAP, "blue"),
-                statCard("Overdue", overdueValue, highWorkloadValue, Ui.Icon.ALERT, "rose"),
-                statCard("Farthest deadline", farthestDeadlineValue, Ui.label("days ahead", "stat-hint"),
-                        Ui.Icon.FLAG, "amber"));
-
-        // Dismissible overdue banner
         overdueBannerText = Ui.label("", "banner-strong");
         Hyperlink reviewLink = new Hyperlink("Open activities");
         reviewLink.getStyleClass().add("link");
@@ -633,59 +612,29 @@ public class UniFlowDesktopApp extends Application {
         });
         setShown(overdueBanner, false);
 
-        // Today's plan
+        dashboardBento = bentoGrid(2);
+        renderDashboardBento(null);
+
         todayList = new VBox(8);
-        dashboardStatus = Ui.label("Loading...", "muted");
-        VBox todayCard = Ui.card("Today's plan", dashboardStatus);
-        todayCard.getChildren().add(todayList);
-        HBox.setHgrow(todayCard, Priority.ALWAYS);
-        todayCard.setMaxWidth(Double.MAX_VALUE);
-
-        // Workload by module (donut)
-        workloadChart = new PieChart();
-        workloadChart.setLegendVisible(false);
-        workloadChart.setLabelsVisible(false);
-        workloadChart.setStartAngle(90);
-        workloadChart.setPrefSize(200, 200);
-        workloadChart.setMinSize(200, 200);
-        workloadChart.setMaxSize(200, 200);
-        workloadChart.setAnimated(false);
-        donutTotal = Ui.label("—", "big-number");
-        Circle hole = new Circle(58);
-        hole.setStyle("-fx-fill: white;");
-        StackPane donut = new StackPane(workloadChart, hole,
-                new VBox(0, Ui.label("Total", "muted"), donutTotal) {{ setAlignment(Pos.CENTER); }});
-        donut.setPrefSize(200, 200);
-        workloadLegend = new FlowPane(12, 8);
-        workloadLegend.setAlignment(Pos.CENTER);
-        VBox chartCard = Ui.card("Workload by module");
-        chartCard.getChildren().addAll(donut, workloadLegend);
-        chartCard.setAlignment(Pos.TOP_CENTER);
-        chartCard.setMinWidth(300);
-        chartCard.setPrefWidth(320);
-
-        HBox middle = new HBox(14, todayCard, chartCard);
-
         upcomingList = new VBox(8);
         overdueList = new VBox(8);
-        VBox upcomingCard = Ui.card("Upcoming deadlines");
-        upcomingCard.getChildren().add(upcomingList);
-        VBox overdueCard = Ui.card("Overdue");
-        overdueCard.getChildren().add(overdueList);
+        dashboardStatus = Ui.label("Loading...", "muted");
+        VBox todayCard = listTile("Today's plan", todayList, dashboardStatus);
+        VBox upcomingCard = listTile("Upcoming deadlines", upcomingList);
+        VBox overdueCard = listTile("Overdue", overdueList);
         HBox.setHgrow(upcomingCard, Priority.ALWAYS);
         HBox.setHgrow(overdueCard, Priority.ALWAYS);
-        upcomingCard.setMaxWidth(Double.MAX_VALUE);
-        overdueCard.setMaxWidth(Double.MAX_VALUE);
         upcomingCard.setPrefWidth(400);
         overdueCard.setPrefWidth(400);
-        HBox lists = new HBox(14, upcomingCard, overdueCard);
+        HBox lists = new HBox(18, upcomingCard, overdueCard);
 
-        VBox content = new VBox(16, overdueBanner, stats, middle, lists);
+        VBox content = new VBox(18, overdueBanner, dashboardBento, todayCard, lists);
         content.getStyleClass().add("page-body");
 
-        VBox root = new VBox(scrollPage(content));
-        VBox.setVgrow(root.getChildren().get(0), Priority.ALWAYS);
-        root.getStyleClass().add("page");
+        ScrollPane scroll = scrollPage(content);
+        VBox root = new VBox(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        root.getStyleClass().addAll("page", "bento-page");
         return root;
     }
 
@@ -889,7 +838,7 @@ public class UniFlowDesktopApp extends Application {
         membersBox.setMinWidth(110);
         HBox headerStats = new HBox(24, progressBox, membersBox);
         HBox headerTop = new HBox(12, groupAvatar, new VBox(2, groupTitle,
-                Ui.label("Click a card to select it · double-click to update its progress", "muted")));
+                Ui.label("Click a card to select it · double-click to update progress · right-click for more", "muted")));
         headerTop.setAlignment(Pos.CENTER_LEFT);
         VBox header = new VBox(16, headerTop, headerStats);
         header.getStyleClass().add("surface");
@@ -898,7 +847,15 @@ public class UniFlowDesktopApp extends Application {
         addTask.setOnAction(e -> addTask());
         Button updateTask = Ui.button("Update selected", Ui.Icon.TIMER, "secondary");
         updateTask.setOnAction(e -> updateSelectedTask());
-        HBox boardHeader = new HBox(10, Ui.label("Task board", "card-title"), Ui.spacer(), updateTask, addTask);
+        Button editTask = Ui.button("Edit", Ui.Icon.TAG, "secondary");
+        editTask.setOnAction(e -> editSelectedTask());
+        Button submitTask = Ui.button("Submit file", Ui.Icon.UPLOAD, "secondary");
+        submitTask.setOnAction(e -> submitSelectedTask());
+        setShown(submitTask, isStudent());
+        Button deleteTask = Ui.button("Delete", Ui.Icon.CLOSE, "danger");
+        deleteTask.setOnAction(e -> deleteSelectedTask());
+        HBox boardHeader = new HBox(8, Ui.label("Task board", "card-title"), Ui.spacer(), updateTask, editTask,
+                submitTask, deleteTask, addTask);
         boardHeader.setAlignment(Pos.CENTER_LEFT);
 
         taskBoard = new HBox(12);
@@ -1086,13 +1043,22 @@ public class UniFlowDesktopApp extends Application {
             showError("Select a group first.");
             return;
         }
+        boolean active = "ACTIVE".equals(group.status());
+        BigDecimal currentTotal = currentTasks.stream()
+                .map(TaskResponse::weight)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal suggested = BigDecimal.valueOf(100).subtract(currentTotal).max(BigDecimal.ZERO);
+
         TextField title = new TextField();
         title.setPromptText("e.g. Backend API");
         TextArea description = new TextArea();
         description.setPromptText("What needs to be done? (optional)");
         description.setPrefRowCount(3);
         description.setWrapText(true);
-        TextField weight = new TextField("25");
+        TextField weight = new TextField(suggested.stripTrailingZeros().toPlainString());
+        Label weightHint = Ui.label("", "muted");
+        weightHint.setWrapText(true);
         DatePicker due = new DatePicker();
         due.setPromptText("Optional");
 
@@ -1105,37 +1071,52 @@ public class UniFlowDesktopApp extends Application {
         form.setVgap(10);
         form.addRow(0, Ui.label("Title", "form-label"), title);
         form.addRow(1, Ui.label("Description", "form-label"), description);
-        form.addRow(2, Ui.label("Weight", "form-label"), new VBox(4, weight,
-                Ui.label("All task weights in a group must sum to 100.", "muted")));
+        form.addRow(2, Ui.label("Weight", "form-label"), new VBox(4, weight, weightHint));
         form.addRow(3, Ui.label("Due date", "form-label"), due);
-        GridPane.setHgrow(title, Priority.ALWAYS);
 
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle("New task");
         dialog.setHeaderText("Add a task to " + group.name());
         dialog.getDialogPane().setContent(form);
-        dialog.getDialogPane().setPrefWidth(480);
+        dialog.getDialogPane().setPrefWidth(500);
         ButtonType create = new ButtonType("Add task", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.CANCEL, create);
         Node createButton = dialog.getDialogPane().lookupButton(create);
-        createButton.disableProperty().bind(title.textProperty().isEmpty());
+
+        Runnable validate = () -> {
+            BigDecimal value = parseDecimal(weight.getText());
+            String problem = null;
+            if (active && suggested.signum() <= 0) {
+                problem = "This group is active and its task weights already total 100. "
+                        + "The server only accepts new tasks while a group is still forming.";
+            } else if (value == null || value.signum() <= 0 || value.compareTo(BigDecimal.valueOf(100)) > 0) {
+                problem = "Enter a weight greater than 0 and at most 100.";
+            } else if (active && currentTotal.add(value).compareTo(BigDecimal.valueOf(100)) != 0) {
+                problem = "This group is active, so weights must total exactly 100 (currently "
+                        + currentTotal.stripTrailingZeros().toPlainString() + "). Use "
+                        + suggested.stripTrailingZeros().toPlainString() + ".";
+            } else if (currentTotal.add(value).compareTo(BigDecimal.valueOf(100)) > 0) {
+                problem = "Weights would total " + currentTotal.add(value).stripTrailingZeros().toPlainString()
+                        + "; the group needs exactly 100 before it can be activated.";
+            }
+            weightHint.setText(problem != null ? problem
+                    : "Total after adding: " + currentTotal.add(value).stripTrailingZeros().toPlainString() + " / 100");
+            weightHint.setStyle(problem != null ? "-fx-text-fill: #e11d48;" : "");
+            createButton.setDisable(problem != null || title.getText().isBlank());
+        };
+        weight.textProperty().addListener((observable, oldValue, newValue) -> validate.run());
+        title.textProperty().addListener((observable, oldValue, newValue) -> validate.run());
+        validate.run();
         Platform.runLater(title::requestFocus);
         if (dialog.showAndWait().filter(create::equals).isEmpty()) {
             return;
         }
 
-        BigDecimal parsedWeight;
-        try {
-            parsedWeight = new BigDecimal(weight.getText().trim());
-        } catch (NumberFormatException exception) {
-            showError("Enter a valid numeric weight.");
-            return;
-        }
         Instant dueAt = due.getValue() == null ? null
                 : due.getValue().atTime(23, 59).toInstant(ZoneOffset.UTC);
         String text = description.getText() == null || description.getText().isBlank()
                 ? null : description.getText().trim();
-        TaskRequest request = taskRequest(title.getText().trim(), parsedWeight, "PENDING", 0, text, dueAt);
+        TaskRequest request = taskRequest(title.getText().trim(), parseDecimal(weight.getText()), "PENDING", 0, text, dueAt);
         sendAsync(() -> authRequest("/api/v1/groups/" + group.id() + "/tasks")
                         .POST(jsonBody(request)).build(),
                 new TypeReference<TaskResponse>() {
@@ -1235,6 +1216,9 @@ public class UniFlowDesktopApp extends Application {
                         submissionDetailBox.getChildren().setAll(
                                 Ui.label("Select a submission in the review queue.", "muted"));
                         updateReviewButtons(null);
+                        lastOverview = null;
+                        lastQueue = null;
+                        renderTeacherBento();
                         loadTeacherOverview(newValue.id());
                         loadReviewQueue(newValue.id());
                     }
@@ -1280,40 +1264,29 @@ public class UniFlowDesktopApp extends Application {
         submissionDetailBox = new VBox(8);
         teacherSummary = Ui.label("Select a project", "muted");
 
-        teacherGroupsValue = Ui.label("—", "stat-value");
-        teacherRiskValue = Ui.label("—", "stat-value");
-        teacherInactiveValue = Ui.label("—", "stat-value");
-        teacherQueueValue = Ui.label("—", "stat-value");
-        HBox stats = new HBox(14,
-                statCard("Groups", teacherGroupsValue, Ui.label("in this project", "stat-hint"), Ui.Icon.USERS, "violet"),
-                statCard("At risk", teacherRiskValue, Ui.label("need attention", "stat-hint"), Ui.Icon.ALERT, "rose"),
-                statCard("Inactive students", teacherInactiveValue, Ui.label("no recent activity", "stat-hint"),
-                        Ui.Icon.USER, "amber"),
-                statCard("To review", teacherQueueValue, Ui.label("submissions waiting", "stat-hint"),
-                        Ui.Icon.REVIEW, "blue"));
-
         HBox toolbar = new HBox(12, Ui.label("Project", "form-label"), teacherProjectFilter, Ui.spacer(), teacherSummary);
         toolbar.setAlignment(Pos.CENTER_LEFT);
 
-        VBox overviewCard = Ui.card("Class overview");
-        overviewCard.getChildren().add(teacherGroupTable);
-        VBox queueCard = Ui.card("Review queue");
-        queueCard.getChildren().add(reviewQueueTable);
+        teacherBento = bentoGrid(2);
+        renderTeacherBento();
+
+        VBox overviewCard = listTile("Class overview", new VBox(teacherGroupTable));
+        VBox queueCard = listTile("Review queue", new VBox(reviewQueueTable));
         HBox.setHgrow(overviewCard, Priority.ALWAYS);
         HBox.setHgrow(queueCard, Priority.ALWAYS);
         overviewCard.setPrefWidth(420);
         queueCard.setPrefWidth(520);
-        HBox tables = new HBox(14, overviewCard, queueCard);
+        HBox tables = new HBox(18, overviewCard, queueCard);
 
-        VBox submissionCard = Ui.card("Selected submission", actions);
-        submissionCard.getChildren().add(submissionDetailBox);
+        VBox submissionCard = listTile("Selected submission", submissionDetailBox, actions);
         submissionDetailBox.getChildren().add(Ui.label("Select a submission in the review queue.", "muted"));
 
-        VBox content = new VBox(16, toolbar, stats, tables, submissionCard);
+        VBox content = new VBox(18, toolbar, teacherBento, tables, submissionCard);
         content.getStyleClass().add("page-body");
-        VBox root = new VBox(scrollPage(content));
-        VBox.setVgrow(root.getChildren().get(0), Priority.ALWAYS);
-        root.getStyleClass().add("page");
+        ScrollPane scroll = scrollPage(content);
+        VBox root = new VBox(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        root.getStyleClass().addAll("page", "bento-page");
         return root;
     }
 
@@ -1517,11 +1490,8 @@ public class UniFlowDesktopApp extends Application {
                         return;
                     }
                     teacherGroupTable.setItems(FXCollections.observableArrayList(overview.groups()));
-                    long atRisk = overview.atRisk().size();
-                    long inactive = overview.inactiveStudents().size();
-                    teacherGroupsValue.setText(String.valueOf(overview.groups().size()));
-                    teacherRiskValue.setText(String.valueOf(atRisk));
-                    teacherInactiveValue.setText(String.valueOf(inactive));
+                    lastOverview = overview;
+                    renderTeacherBento();
                     teacherSummary.setText("Updated " + TIME_FORMAT.format(java.time.LocalTime.now()));
                 },
                 error -> {
@@ -1540,11 +1510,18 @@ public class UniFlowDesktopApp extends Application {
                     if (requestId != reviewQueueRequestSeq.get()) {
                         return;
                     }
+                    SubmissionQueueItem previous = reviewQueueTable.getSelectionModel().getSelectedItem();
                     reviewQueueTable.setItems(FXCollections.observableArrayList(queue));
-                    long waiting = queue.stream().filter(item -> List.of("SUBMITTED", "RESUBMITTED", "UNDER_REVIEW")
-                            .contains(item.status())).count();
-                    teacherQueueValue.setText(String.valueOf(waiting));
-                    updateReviewButtons(null);
+                    lastQueue = queue;
+                    renderTeacherBento();
+                    SubmissionQueueItem keep = previous == null ? null : queue.stream()
+                            .filter(item -> item.submissionId().equals(previous.submissionId()))
+                            .findFirst().orElse(null);
+                    if (keep != null) {
+                        reviewQueueTable.getSelectionModel().select(keep);
+                    } else {
+                        updateReviewButtons(null);
+                    }
                 },
                 error -> {
                     if (requestId == reviewQueueRequestSeq.get()) {
@@ -2589,16 +2566,7 @@ public class UniFlowDesktopApp extends Application {
                 new TypeReference<PlannerDashboardResponse>() {
                 },
                 dashboard -> {
-                    totalHoursValue.setText(formatNumber(dashboard.totalRemainingHours()) + " h");
-                    dailyHoursValue.setText(formatNumber(dashboard.recommendedDailyHours()) + " h");
-                    overdueValue.setText(String.valueOf(dashboard.overdue().size()));
-                    overdueValue.getStyleClass().remove("alert");
-                    if (!dashboard.overdue().isEmpty()) {
-                        overdueValue.getStyleClass().add("alert");
-                    }
-                    highWorkloadValue.setText(dashboard.highWorkload() ? "High workload this week" : "Workload is manageable");
-                    farthestDeadlineValue.setText(String.valueOf(dashboard.farthestDeadlineDays()));
-
+                    renderDashboardBento(dashboard);
                     fillWorkloadList(todayList, dashboard.todayPlan(), true, Ui.Icon.CHECK_CIRCLE,
                             "Nothing planned for today", "Enjoy the breathing room, or get ahead on upcoming work.");
                     fillWorkloadList(upcomingList, dashboard.upcoming(), false, Ui.Icon.CALENDAR,
@@ -2609,8 +2577,6 @@ public class UniFlowDesktopApp extends Application {
                     int overdue = dashboard.overdue().size();
                     overdueBannerText.setText(overdue + (overdue == 1 ? " activity is overdue." : " activities are overdue."));
                     setShown(overdueBanner, overdue > 0 && !overdueBannerDismissed);
-
-                    renderWorkloadChart(dashboard);
 
                     if (focusValue != null) {
                         focusValue.setText(formatNumber(dashboard.recommendedDailyHours()) + " h");
@@ -2839,13 +2805,23 @@ public class UniFlowDesktopApp extends Application {
         if (selectedActivity == null) {
             return;
         }
-        String path = "/api/v1/activities/" + selectedActivity.id() + "/" + action;
+        ActivityResponse activity = selectedActivity;
+        if ("close".equals(action) && !confirm("Close activity", "Close “" + activity.title() + "”?",
+                "Students will no longer be able to work on it.", "Close activity")) {
+            return;
+        }
+        if ("archive".equals(action) && !confirm("Archive activity", "Archive “" + activity.title() + "”?",
+                "It will be hidden from students and planners.", "Archive")) {
+            return;
+        }
+        String path = "/api/v1/activities/" + activity.id() + "/" + action;
         sendAsync(() -> authRequest(path).POST(HttpRequest.BodyPublishers.noBody()).build(),
                 new TypeReference<ActivityResponse>() {
                 },
                 updated -> {
                     loadActivities(activityPage);
                     loadDashboard();
+                    toast(activity.title() + " → " + Ui.humanize(updated.status()), false);
                 },
                 this::showError);
     }
@@ -3514,17 +3490,6 @@ public class UniFlowDesktopApp extends Application {
         return scroll;
     }
 
-    private VBox statCard(String caption, Label value, Label hint, String icon, String tone) {
-        VBox text = new VBox(4, Ui.label(caption, "stat-label"), value, hint);
-        HBox row = new HBox(10, text, Ui.spacer(), Ui.iconTile(icon, tone));
-        row.setAlignment(Pos.TOP_LEFT);
-        VBox card = new VBox(row);
-        card.getStyleClass().addAll("stat-card", "tone-" + tone);
-        card.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(card, Priority.ALWAYS);
-        return card;
-    }
-
     private static void setShown(Node node, boolean shown) {
         node.setVisible(shown);
         node.setManaged(shown);
@@ -3580,51 +3545,6 @@ public class UniFlowDesktopApp extends Application {
             return;
         }
         items.forEach(item -> list.getChildren().add(workloadRow(item, showToday)));
-    }
-
-    private void renderWorkloadChart(PlannerDashboardResponse dashboard) {
-        Map<String, Double> byModule = new java.util.LinkedHashMap<>();
-        List<WorkloadItem> all = new ArrayList<>(dashboard.upcoming());
-        all.addAll(dashboard.overdue());
-        java.util.Set<UUID> seen = new java.util.HashSet<>();
-        for (WorkloadItem item : all) {
-            if (item.activityId() != null && !seen.add(item.activityId())) {
-                continue;
-            }
-            String key = item.moduleCode() == null ? "Other" : item.moduleCode();
-            double hours = item.remainingHours() == null ? 0 : item.remainingHours().doubleValue();
-            byModule.merge(key, hours, Double::sum);
-        }
-        String[] colors = {"#7c3aed", "#3b82f6", "#14b8a6", "#f59e0b", "#f43f5e", "#22c55e", "#64748b"};
-        workloadChart.getData().clear();
-        workloadLegend.getChildren().clear();
-        double total = byModule.values().stream().mapToDouble(Double::doubleValue).sum();
-        donutTotal.setText(total == 0 ? "0 h" : formatNumber(BigDecimal.valueOf(Math.round(total * 10) / 10.0)) + " h");
-        if (total == 0) {
-            workloadChart.getData().add(new PieChart.Data("None", 1));
-            workloadChart.getData().get(0).getNode().setStyle("-fx-pie-color: #eef0f4;");
-            workloadLegend.getChildren().add(Ui.label("No remaining workload", "muted"));
-            return;
-        }
-        int index = 0;
-        for (Map.Entry<String, Double> entry : byModule.entrySet()) {
-            if (entry.getValue() <= 0) {
-                continue;
-            }
-            String color = colors[index % colors.length];
-            PieChart.Data slice = new PieChart.Data(entry.getKey(), entry.getValue());
-            workloadChart.getData().add(slice);
-            slice.getNode().setStyle("-fx-pie-color: " + color + "; -fx-border-color: white; -fx-border-width: 2;");
-            Tooltip.install(slice.getNode(), new Tooltip(entry.getKey() + " · "
-                    + Math.round(entry.getValue() * 10) / 10.0 + " h"));
-            Region dot = new Region();
-            dot.getStyleClass().add("dot");
-            dot.setStyle("-fx-background-color: " + color + ";");
-            HBox legend = new HBox(6, dot, Ui.label(entry.getKey(), "muted"));
-            legend.setAlignment(Pos.CENTER_LEFT);
-            workloadLegend.getChildren().add(legend);
-            index++;
-        }
     }
 
     /** Jump to an activity from anywhere (dashboard rows, calendar chips). */
@@ -3853,6 +3773,7 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void renderTaskBoard(List<TaskResponse> tasks) {
+        currentTasks = new ArrayList<>(tasks);
         taskBoard.getChildren().clear();
         taskCards.clear();
         if (selectedTask != null && tasks.stream().noneMatch(task -> task.id().equals(selectedTask.id()))) {
@@ -3918,13 +3839,30 @@ public class UniFlowDesktopApp extends Application {
             card.getStyleClass().add("selected");
             selectedTask = task;
         }
-        card.setOnMouseClicked(e -> {
+        Runnable select = () -> {
             selectedTask = task;
             taskCards.forEach((id, node) -> node.getStyleClass().remove("selected"));
             card.getStyleClass().add("selected");
+        };
+        card.setOnMouseClicked(e -> {
+            select.run();
             if (e.getClickCount() == 2) {
                 updateSelectedTask();
             }
+        });
+        MenuItem progressItem = new MenuItem("Update progress");
+        progressItem.setOnAction(e -> updateSelectedTask());
+        MenuItem editItem = new MenuItem("Edit");
+        editItem.setOnAction(e -> editSelectedTask());
+        MenuItem submitItem = new MenuItem("Submit file...");
+        submitItem.setOnAction(e -> submitSelectedTask());
+        submitItem.setVisible(isStudent());
+        MenuItem deleteItem = new MenuItem("Delete");
+        deleteItem.setOnAction(e -> deleteSelectedTask());
+        ContextMenu menu = new ContextMenu(progressItem, editItem, submitItem, new SeparatorMenuItem(), deleteItem);
+        card.setOnContextMenuRequested(e -> {
+            select.run();
+            menu.show(card, e.getScreenX(), e.getScreenY());
         });
         taskCards.put(task.id(), card);
         return card;
@@ -4079,6 +4017,543 @@ public class UniFlowDesktopApp extends Application {
             }
             scheduleDays.getChildren().add(card);
         }
+    }
+
+    private GridPane bentoGrid(int rows) {
+        GridPane grid = new GridPane();
+        grid.setHgap(18);
+        grid.setVgap(18);
+        for (int i = 0; i < 3; i++) {
+            ColumnConstraints column = new ColumnConstraints();
+            column.setPercentWidth(100.0 / 3);
+            column.setHgrow(Priority.ALWAYS);
+            grid.getColumnConstraints().add(column);
+        }
+        for (int i = 0; i < rows; i++) {
+            RowConstraints row = new RowConstraints();
+            row.setMinHeight(250);
+            row.setVgrow(Priority.NEVER);
+            grid.getRowConstraints().add(row);
+        }
+        return grid;
+    }
+
+    private VBox listTile(String title, VBox list, Node... trailing) {
+        HBox header = new HBox(8, Ui.label(title, "bento-title"), Ui.spacer());
+        header.getChildren().addAll(trailing);
+        header.setAlignment(Pos.CENTER_LEFT);
+        VBox tile = Bento.tile(null, null);
+        tile.setSpacing(14);
+        tile.getChildren().addAll(header, list);
+        return tile;
+    }
+
+    private static double hours(BigDecimal value) {
+        return value == null ? 0 : value.doubleValue();
+    }
+
+    private static String oneDecimal(double value) {
+        double rounded = Math.round(value * 10) / 10.0;
+        return rounded == Math.rint(rounded) ? String.valueOf((long) rounded) : String.valueOf(rounded);
+    }
+
+    private void renderDashboardBento(PlannerDashboardResponse dashboard) {
+        dashboardBento.getChildren().clear();
+        if (dashboard == null) {
+            for (int i = 0; i < 6; i++) {
+                VBox tile = Bento.tile(null, null);
+                tile.getChildren().add(Ui.label("Loading...", "muted"));
+                dashboardBento.add(tile, i % 3, i / 3);
+            }
+            return;
+        }
+
+        Map<UUID, WorkloadItem> unique = new java.util.LinkedHashMap<>();
+        java.util.Set<UUID> overdueIds = new java.util.HashSet<>();
+        dashboard.overdue().forEach(item -> {
+            unique.putIfAbsent(item.activityId(), item);
+            overdueIds.add(item.activityId());
+        });
+        dashboard.upcoming().forEach(item -> unique.putIfAbsent(item.activityId(), item));
+        dashboard.todayPlan().forEach(item -> unique.putIfAbsent(item.activityId(), item));
+        List<WorkloadItem> all = new ArrayList<>(unique.values());
+        double remaining = all.stream().mapToDouble(item -> hours(item.remainingHours())).sum();
+        double estimated = all.stream().mapToDouble(item -> hours(item.estimatedHours())).sum();
+
+        // 1 · Remaining workload: one big number
+        VBox workload = Bento.tile("Remaining workload", all.size() + (all.size() == 1 ? " open activity" : " open activities"));
+        workload.getChildren().addAll(Ui.spacer(), Bento.hero(oneDecimal(remaining), "h"),
+                Bento.trend(dashboard.highWorkload()
+                        ? "Heavy load · " + formatNumber(dashboard.recommendedDailyHours()) + " h/day needed"
+                        : formatNumber(dashboard.recommendedDailyHours()) + " h/day keeps you on track",
+                        !dashboard.highWorkload()));
+
+        // 2 · Next deadline: tag, module, title, status badge
+        WorkloadItem next = dashboard.upcoming().stream()
+                .filter(item -> item.dueAt() != null)
+                .min(java.util.Comparator.comparing(WorkloadItem::dueAt))
+                .orElse(dashboard.overdue().isEmpty() ? null : dashboard.overdue().get(0));
+        VBox deadline = Bento.tile(null, null);
+        if (next == null) {
+            deadline.getChildren().addAll(Bento.tag("All clear", true), Ui.spacer(),
+                    Ui.label("No deadlines ahead", "bento-big-title"),
+                    Ui.label("New activities will show up here.", "bento-sub"));
+        } else {
+            boolean late = overdueIds.contains(next.activityId());
+            Label title = Ui.label(next.title(), "bento-big-title");
+            title.setWrapText(true);
+            Label module = Ui.label("Next deadline · " + (next.moduleCode() == null ? "No module" : next.moduleCode()),
+                    "bento-sub");
+            HBox badge = late
+                    ? Bento.badge(Ui.Icon.ALERT, "OVERDUE · " + Ui.relative(next.dueAt()).toUpperCase(Locale.ROOT), "rose")
+                    : next.daysUntilDue() <= 2
+                    ? Bento.badge(Ui.Icon.CLOCK, "DUE " + Ui.relative(next.dueAt()).toUpperCase(Locale.ROOT), "amber")
+                    : Bento.badge(Ui.Icon.CALENDAR, "DUE " + SHORT_DATE.format(next.dueAt()).toUpperCase(Locale.ROOT), "violet");
+            HBox top = new HBox(Bento.tag(Ui.humanize(next.type()), true), Ui.spacer(),
+                    Ui.label(formatHours(next.remainingHours()) + " left", "bento-sub"));
+            top.setAlignment(Pos.CENTER_LEFT);
+            deadline.getChildren().addAll(top, new Region() {{ setMinHeight(14); }}, module, title, Ui.spacer(), badge);
+            deadline.getStyleClass().add("clickable");
+            WorkloadItem target = next;
+            deadline.setOnMouseClicked(e -> openActivity(target.activityId(), target.title()));
+            Tooltip.install(deadline, new Tooltip("Open " + next.title()));
+        }
+
+        // 3 · Done / on schedule rings
+        double done = estimated <= 0 ? 0 : Math.max(0, 1 - remaining / estimated);
+        double onSchedule = all.isEmpty() ? 1 : (all.size() - overdueIds.size()) / (double) all.size();
+        HBox headline = new HBox(28,
+                new VBox(0, Ui.label(Math.round(done * 100) + "%", "bento-stat"), Ui.label("Of open work done", "bento-stat-label")),
+                new VBox(0, Ui.label(Math.round(onSchedule * 100) + "%", "bento-stat"), Ui.label("On schedule", "bento-stat-label")));
+        VBox callout = new VBox(1, Bento.legend("#6d5ae6", "Hours done"),
+                Ui.label(oneDecimal(estimated - remaining) + " / " + oneDecimal(estimated) + " h", "muted"));
+        callout.getStyleClass().add("ring-callout");
+        callout.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        StackPane ring = Bento.rings(150, List.of(new Bento.Ring(done, "#6d5ae6"),
+                new Bento.Ring(onSchedule, "#22c55e")), null);
+        StackPane ringArea = new StackPane(ring, callout);
+        StackPane.setAlignment(callout, Pos.CENTER_RIGHT);
+        ringArea.setPadding(new Insets(8, 0, 0, 0));
+        VBox rings = Bento.tile(null, null);
+        rings.setSpacing(10);
+        rings.getChildren().addAll(headline, ringArea);
+
+        // 4 · Hours due this week (bars per day, late bucket first)
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        double late = dashboard.overdue().stream().mapToDouble(item -> hours(item.remainingHours())).sum();
+        double[] perDay = new double[7];
+        for (WorkloadItem item : all) {
+            if (overdueIds.contains(item.activityId()) || item.dueAt() == null) {
+                continue;
+            }
+            long offset = java.time.temporal.ChronoUnit.DAYS.between(today,
+                    item.dueAt().atZone(ZoneOffset.UTC).toLocalDate());
+            if (offset >= 0 && offset < 7) {
+                perDay[(int) offset] += hours(item.remainingHours());
+            }
+        }
+        double week = java.util.Arrays.stream(perDay).sum();
+        int peak = 0;
+        for (int i = 1; i < 7; i++) {
+            if (perDay[i] > perDay[peak]) {
+                peak = i;
+            }
+        }
+        List<Bento.Bar> bars = new ArrayList<>();
+        if (late > 0) {
+            bars.add(new Bento.Bar("Late", late, oneDecimal(late) + " h overdue", false, true));
+        }
+        for (int i = 0; i < 7; i++) {
+            LocalDate day = today.plusDays(i);
+            String label = i == 0 ? "Today" : day.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+            bars.add(new Bento.Bar(label, perDay[i], LONG_DAY.format(day) + " · " + oneDecimal(perDay[i]) + " h due",
+                    perDay[peak] > 0 && i == peak, false));
+        }
+        VBox weekTile = Bento.tile("Due in the next 7 days", null);
+        String weekText = oneDecimal(week);
+        int dot = weekText.indexOf('.');
+        HBox weekHero = Bento.hero(dot < 0 ? weekText : weekText.substring(0, dot),
+                (dot < 0 ? "" : weekText.substring(dot)) + " h");
+        weekHero.getChildren().get(0).getStyleClass().add("medium");
+        weekTile.getChildren().addAll(weekHero, Ui.spacer(), Bento.bars(bars, 92));
+
+        // 5 · Completion by module
+        boolean singleModule = all.stream().map(WorkloadItem::moduleCode).distinct().count() < 2;
+        Map<String, double[]> byModule = new java.util.LinkedHashMap<>();
+        for (WorkloadItem item : all) {
+            String key = singleModule ? Ui.humanize(item.type())
+                    : item.moduleCode() == null ? "Other" : item.moduleCode();
+            double[] totals = byModule.computeIfAbsent(key, k -> new double[2]);
+            totals[0] += hours(item.estimatedHours());
+            totals[1] += hours(item.remainingHours());
+        }
+        String[] colors = {"#6d5ae6", "#38a8e8", "#14b8a6", "#f59e0b", "#f43f5e"};
+        VBox modulesTile = Bento.tile(singleModule ? "Progress by type" : "Progress by module",
+                singleModule && !all.isEmpty() && all.get(0).moduleCode() != null
+                        ? all.get(0).moduleCode() + " · open work" : "Open work");
+        modulesTile.getChildren().add(Ui.spacer());
+        int index = 0;
+        for (Map.Entry<String, double[]> entry : byModule.entrySet()) {
+            if (index == 4) {
+                break;
+            }
+            double[] totals = entry.getValue();
+            double fraction = totals[0] <= 0 ? 0 : 1 - totals[1] / totals[0];
+            modulesTile.getChildren().add(Bento.progressRow(new Bento.Row(entry.getKey(), fraction, colors[index % colors.length])));
+            index++;
+        }
+        if (byModule.isEmpty()) {
+            modulesTile.getChildren().add(Ui.label("No open work", "bento-sub"));
+        }
+
+        // 6 · Share of the workload due this week (single orange ring)
+        double weekShare = remaining <= 0 ? 0 : Math.min(1, (week + late) / remaining);
+        VBox center = new VBox(0, Ui.label(oneDecimal(week + late) + " h", "ring-center-value"),
+                Ui.label("due this week", "muted"));
+        center.setAlignment(Pos.CENTER);
+        StackPane loadRing = Bento.rings(150, List.of(new Bento.Ring(weekShare, "#f59e0b")), center);
+        HBox legend = new HBox(16, Bento.legend("#f59e0b", "This week: " + oneDecimal(week + late) + " h"),
+                Bento.legend("#e5e7eb", "Later: " + oneDecimal(Math.max(0, remaining - week - late)) + " h"));
+        legend.setAlignment(Pos.CENTER);
+        VBox loadTile = Bento.tile("Weekly pressure", null);
+        loadTile.setAlignment(Pos.TOP_LEFT);
+        StackPane ringBox = new StackPane(loadRing);
+        VBox.setVgrow(ringBox, Priority.ALWAYS);
+        loadTile.getChildren().addAll(ringBox, legend);
+
+        dashboardBento.add(workload, 0, 0);
+        dashboardBento.add(deadline, 1, 0);
+        dashboardBento.add(rings, 2, 0);
+        dashboardBento.add(weekTile, 0, 1);
+        dashboardBento.add(modulesTile, 1, 1);
+        dashboardBento.add(loadTile, 2, 1);
+    }
+
+    private void renderTeacherBento() {
+        teacherBento.getChildren().clear();
+        ClassOverviewResponse overview = lastOverview;
+        List<SubmissionQueueItem> queue = lastQueue;
+        String project = teacherProjectFilter.getValue() == null ? "No project" : teacherProjectFilter.getValue().title();
+
+        // 1 · Groups: big number + risk trend
+        VBox groupsTile = Bento.tile("Groups", project);
+        if (overview == null) {
+            groupsTile.getChildren().addAll(Ui.spacer(), Ui.label("Loading...", "muted"));
+        } else {
+            int atRisk = overview.atRisk().size();
+            groupsTile.getChildren().addAll(Ui.spacer(), Bento.hero(String.valueOf(overview.groups().size()), null),
+                    atRisk > 0 ? Bento.trend(atRisk + (atRisk == 1 ? " group at risk" : " groups at risk"), false)
+                            : Bento.trend("Every group on track", true));
+        }
+
+        // 2 · Review queue: waiting groups as avatars + "review next"
+        VBox queueTile = Bento.tile(null, null);
+        if (queue == null) {
+            queueTile.getChildren().addAll(Bento.tag("To review", true), Ui.spacer(), Ui.label("Loading...", "muted"));
+        } else {
+            List<SubmissionQueueItem> waiting = queue.stream()
+                    .filter(item -> List.of("SUBMITTED", "RESUBMITTED", "UNDER_REVIEW").contains(item.status()))
+                    .sorted(java.util.Comparator.comparing(SubmissionQueueItem::submittedAt,
+                            java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                    .toList();
+            Label title = Ui.label(waiting.isEmpty() ? "Queue is clear"
+                    : waiting.size() + (waiting.size() == 1 ? " submission waiting" : " submissions waiting"),
+                    "bento-big-title");
+            Button next = Ui.button("Review next", null, "bento-link");
+            next.setDisable(waiting.isEmpty());
+            next.setOnAction(e -> {
+                SubmissionQueueItem first = waiting.get(0);
+                reviewQueueTable.getItems().stream()
+                        .filter(item -> item.submissionId().equals(first.submissionId()))
+                        .findFirst()
+                        .ifPresent(item -> {
+                            reviewQueueTable.getSelectionModel().select(item);
+                            reviewQueueTable.scrollTo(item);
+                        });
+            });
+            HBox footer = new HBox(10, Bento.avatars(waiting.stream().map(SubmissionQueueItem::groupName)
+                    .distinct().toList(), 4), Ui.spacer(), next);
+            footer.setAlignment(Pos.CENTER_LEFT);
+            HBox badge = waiting.isEmpty() || waiting.get(0).submittedAt() == null
+                    ? Bento.badge(Ui.Icon.CHECK, "NOTHING PENDING", "green")
+                    : Bento.badge(Ui.Icon.CLOCK, "OLDEST " + Ui.relative(waiting.get(0).submittedAt()).toUpperCase(Locale.ROOT), "amber");
+            queueTile.getChildren().addAll(Bento.tag("Review queue", true), new Region() {{ setMinHeight(12); }},
+                    Ui.label(queue.size() + " submissions in total", "bento-sub"), title, badge, Ui.spacer(), footer);
+        }
+
+        // 3 · Progress vs approved rings
+        VBox ringsTile = Bento.tile(null, null);
+        ringsTile.setSpacing(10);
+        if (overview == null || overview.groups().isEmpty()) {
+            ringsTile.getChildren().addAll(Ui.label("Class progress", "bento-title"), Ui.spacer(),
+                    Ui.label(overview == null ? "Loading..." : "No groups yet", "muted"));
+        } else {
+            double progress = overview.groups().stream().mapToDouble(group -> fraction(group.studentProgress())).average().orElse(0);
+            double approved = overview.groups().stream().mapToDouble(group -> fraction(group.approvedProgress())).average().orElse(0);
+            HBox headline = new HBox(28,
+                    new VBox(0, Ui.label(Math.round(progress * 100) + "%", "bento-stat"), Ui.label("Avg. progress", "bento-stat-label")),
+                    new VBox(0, Ui.label(Math.round(approved * 100) + "%", "bento-stat"), Ui.label("Approved", "bento-stat-label")));
+            VBox callout = new VBox(1, Bento.legend("#22c55e", "Approved"),
+                    Ui.label("teacher-validated work", "muted"));
+            callout.getStyleClass().add("ring-callout");
+            callout.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            StackPane ringArea = new StackPane(Bento.rings(150, List.of(new Bento.Ring(progress, "#6d5ae6"),
+                    new Bento.Ring(approved, "#22c55e")), null), callout);
+            StackPane.setAlignment(callout, Pos.CENTER_RIGHT);
+            ringsTile.getChildren().addAll(headline, ringArea);
+        }
+
+        // 4 · Progress by group (bars, spans two columns)
+        VBox barsTile = Bento.tile("Progress by group", null);
+        if (overview == null || overview.groups().isEmpty()) {
+            barsTile.getChildren().addAll(Ui.spacer(), Ui.label(overview == null ? "Loading..." : "No groups yet", "muted"));
+        } else {
+            double average = overview.groups().stream().mapToDouble(group -> fraction(group.studentProgress())).average().orElse(0);
+            GroupOverviewResponse best = overview.groups().stream()
+                    .max(java.util.Comparator.comparingDouble(group -> fraction(group.studentProgress()))).orElseThrow();
+            List<Bento.Bar> bars = overview.groups().stream().map(group -> {
+                String[] words = group.name().trim().split("\\s+");
+                String label = words[words.length - 1];
+                return new Bento.Bar(label.length() > 6 ? label.substring(0, 6) : label,
+                        fraction(group.studentProgress()) * 100,
+                        group.name() + " · " + Math.round(fraction(group.studentProgress()) * 100) + "%"
+                                + (group.atRisk() ? " · at risk" : "") + " · " + group.overdueTasks() + " overdue tasks",
+                        group == best, group.atRisk());
+            }).toList();
+            HBox hero = Bento.hero(String.valueOf(Math.round(average * 100)), "% class average");
+            hero.getChildren().get(0).getStyleClass().add("medium");
+            HBox legend = new HBox(16, Bento.legend("#6d5ae6", "Leading group"), Bento.legend("#fecdd3", "At risk"),
+                    Bento.legend("#dcd8f6", "On track"));
+            HBox top = new HBox(hero, Ui.spacer(), legend);
+            top.setAlignment(Pos.CENTER_LEFT);
+            barsTile.getChildren().addAll(top, Ui.spacer(), Bento.bars(bars, 100));
+        }
+
+        // 5 · Inactive students ring
+        VBox inactiveTile = Bento.tile("Inactive students", null);
+        if (overview == null) {
+            inactiveTile.getChildren().addAll(Ui.spacer(), Ui.label("Loading...", "muted"));
+        } else {
+            int inactive = overview.inactiveStudents().size();
+            int students = overview.groups().stream().mapToInt(GroupOverviewResponse::memberCount).sum();
+            long maxDays = overview.inactiveStudents().stream().mapToLong(InactiveStudentResponse::daysInactive).max().orElse(0);
+            double share = students <= 0 ? 0 : Math.min(1, inactive / (double) Math.max(students, inactive));
+            VBox center = new VBox(0, Ui.label(String.valueOf(inactive), "ring-center-value"), Ui.label("inactive", "muted"));
+            center.setAlignment(Pos.CENTER);
+            StackPane ringBox = new StackPane(Bento.rings(140, List.of(new Bento.Ring(share, "#f59e0b")), center));
+            VBox.setVgrow(ringBox, Priority.ALWAYS);
+            HBox legend = new HBox(14, Bento.legend("#f59e0b", "Idle: " + inactive),
+                    Bento.legend("#e5e7eb", "Active: " + Math.max(0, students - inactive)));
+            legend.setAlignment(Pos.CENTER);
+            inactiveTile.getChildren().addAll(Ui.label(inactive == 0 ? "Everyone is active"
+                    : maxDays >= 999 ? "No recorded activity yet" : "Longest idle: " + maxDays + " days",
+                    "bento-sub"), ringBox, legend);
+        }
+
+        teacherBento.add(groupsTile, 0, 0);
+        teacherBento.add(queueTile, 1, 0);
+        teacherBento.add(ringsTile, 2, 0);
+        teacherBento.add(barsTile, 0, 1, 2, 1);
+        teacherBento.add(inactiveTile, 2, 1);
+    }
+
+    private static BigDecimal parseDecimal(String text) {
+        try {
+            return text == null || text.isBlank() ? null : new BigDecimal(text.trim().replace(',', '.'));
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private TaskResponse requireSelectedTask() {
+        if (selectedTask == null) {
+            toast("Select a task on the board first", true);
+        }
+        return selectedTask;
+    }
+
+    private void editSelectedTask() {
+        TaskResponse task = requireSelectedTask();
+        if (task == null) {
+            return;
+        }
+        TextField title = new TextField(task.title());
+        TextArea description = new TextArea(task.description() == null ? "" : task.description());
+        description.setPrefRowCount(3);
+        description.setWrapText(true);
+        TextField weight = new TextField(formatNumber(task.weight()));
+        TextField estimate = new TextField(task.estimatedHours() == null ? "" : formatNumber(task.estimatedHours()));
+        DatePicker due = new DatePicker(task.dueAt() == null ? null : task.dueAt().atZone(ZoneOffset.UTC).toLocalDate());
+        Label hint = Ui.label("In an active group, changing one weight alone breaks the 100 total; "
+                + "edit titles, dates and estimates freely.", "muted");
+        hint.setWrapText(true);
+
+        GridPane form = new GridPane();
+        ColumnConstraints labelColumn = new ColumnConstraints(90);
+        ColumnConstraints fieldColumn = new ColumnConstraints();
+        fieldColumn.setHgrow(Priority.ALWAYS);
+        form.getColumnConstraints().addAll(labelColumn, fieldColumn);
+        form.setHgap(12);
+        form.setVgap(10);
+        form.addRow(0, Ui.label("Title", "form-label"), title);
+        form.addRow(1, Ui.label("Description", "form-label"), description);
+        form.addRow(2, Ui.label("Weight", "form-label"), weight);
+        form.addRow(3, Ui.label("Estimate (h)", "form-label"), estimate);
+        form.addRow(4, Ui.label("Due date", "form-label"), due);
+        form.add(hint, 1, 5);
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Edit task");
+        dialog.setHeaderText("Edit “" + task.title() + "”");
+        dialog.getDialogPane().setContent(form);
+        dialog.getDialogPane().setPrefWidth(500);
+        ButtonType save = new ButtonType("Save changes", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.CANCEL, save);
+        dialog.getDialogPane().lookupButton(save).disableProperty().bind(title.textProperty().isEmpty());
+        if (dialog.showAndWait().filter(save::equals).isEmpty()) {
+            return;
+        }
+        BigDecimal newWeight = parseDecimal(weight.getText());
+        BigDecimal newEstimate = estimate.getText().isBlank() ? task.estimatedHours() : parseDecimal(estimate.getText());
+        if (newWeight == null || newEstimate == null) {
+            showError("Weight and estimate must be numbers.");
+            return;
+        }
+        Instant dueAt = due.getValue() == null ? null : due.getValue().atTime(23, 59).toInstant(ZoneOffset.UTC);
+        TaskRequest request = new TaskRequest(title.getText().trim(),
+                description.getText().isBlank() ? null : description.getText().trim(),
+                task.assigneeMemberId(), task.status(), task.progressPercent(), newWeight, newEstimate,
+                dueAt, task.milestone(), task.blockedByTaskId(), task.version());
+        sendAsync(() -> authRequest("/api/v1/tasks/" + task.id()).PUT(jsonBody(request)).build(),
+                new TypeReference<TaskResponse>() {
+                },
+                updated -> {
+                    selectedTask = updated;
+                    if (selectedGroupId != null) {
+                        loadGroupDetailById(selectedGroupId);
+                    }
+                    toast("Task saved", false);
+                },
+                this::showError);
+    }
+
+    private void deleteSelectedTask() {
+        TaskResponse task = requireSelectedTask();
+        if (task == null) {
+            return;
+        }
+        GroupResponse group = groupTable.getSelectionModel().getSelectedItem();
+        if (group != null && "ACTIVE".equals(group.status()) && task.weight() != null && task.weight().signum() > 0) {
+            showInfo("Task can't be deleted", "“" + task.title() + "” carries " + formatNumber(task.weight())
+                    + "% of the weight, and an active group's weights must always total 100. "
+                    + "Only tasks of groups that are still forming can be removed.");
+            return;
+        }
+        if (!confirm("Delete task", "Delete “" + task.title() + "”?",
+                "This permanently removes the task and cannot be undone."
+                        + (task.weight() != null && task.weight().signum() > 0
+                        ? "\nIn an active group, only tasks with weight 0 can be deleted without rebalancing." : ""),
+                "Delete")) {
+            return;
+        }
+        sendWithRetry(() -> authRequest("/api/v1/tasks/" + task.id()).DELETE().build())
+                .whenComplete((response, error) -> Platform.runLater(() -> {
+                    if (error != null) {
+                        showError(describe(error));
+                        return;
+                    }
+                    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                        showError(extractErrorMessage(response));
+                        return;
+                    }
+                    selectedTask = null;
+                    if (selectedGroupId != null) {
+                        loadGroupDetailById(selectedGroupId);
+                    }
+                    toast("Task deleted", false);
+                }));
+    }
+
+    private void submitSelectedTask() {
+        TaskResponse task = requireSelectedTask();
+        if (task == null) {
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Submit a deliverable for " + task.title());
+        File file = chooser.showOpenDialog(primaryStage);
+        if (file == null) {
+            return;
+        }
+        TextInputDialog notesDialog = new TextInputDialog();
+        notesDialog.setTitle("Submit deliverable");
+        notesDialog.setHeaderText("Notes for the reviewer (optional)");
+        Optional<String> notes = notesDialog.showAndWait();
+        if (notes.isEmpty()) {
+            return;
+        }
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(file.toPath());
+        } catch (IOException exception) {
+            showError("Could not read file: " + exception.getMessage());
+            return;
+        }
+        String contentType;
+        try {
+            contentType = Optional.ofNullable(Files.probeContentType(file.toPath())).orElse("application/octet-stream");
+        } catch (IOException exception) {
+            contentType = "application/octet-stream";
+        }
+        String type = contentType;
+        Map<String, String> fields = notes.get().isBlank() ? Map.of() : Map.of("notes", notes.get().trim());
+        sendAsync(() -> multipartRequest("/api/v1/tasks/" + task.id() + "/submissions", file.getName(), type, bytes, fields),
+                new TypeReference<Map<String, Object>>() {
+                },
+                submission -> {
+                    toast("Submitted " + file.getName(), false);
+                    if (selectedGroupId != null) {
+                        loadGroupDetailById(selectedGroupId);
+                    }
+                },
+                this::showError);
+    }
+
+    private HttpRequest multipartRequest(String path, String fileName, String contentType, byte[] bytes,
+                                         Map<String, String> fields) {
+        String boundary = "----UniFlowBoundary" + UUID.randomUUID();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        try {
+            for (Map.Entry<String, String> field : fields.entrySet()) {
+                body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field.getKey()
+                        + "\"\r\n\r\n" + field.getValue() + "\r\n").getBytes(StandardCharsets.UTF_8));
+            }
+            body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
+                    + fileName.replace("\"", "") + "\"\r\nContent-Type: " + contentType + "\r\n\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            body.write(bytes);
+            body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not build upload request", exception);
+        }
+        return HttpRequest.newBuilder(URI.create(API_BASE + path))
+                .header("Authorization", "Bearer " + currentTokens.accessToken())
+                .setHeader("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .timeout(Duration.ofSeconds(60))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
+                .build();
+    }
+
+    /** OK/Cancel confirmation; returns true only when the user confirms. */
+    private boolean confirm(String title, String header, String content, String confirmText) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle(title);
+        alert.setHeaderText(header);
+        alert.setContentText(content);
+        ButtonType ok = new ButtonType(confirmText, ButtonBar.ButtonData.OK_DONE);
+        alert.getButtonTypes().setAll(ButtonType.CANCEL, ok);
+        alert.setGraphic(Ui.iconTile(Ui.Icon.ALERT, "rose"));
+        return alert.showAndWait().filter(ok::equals).isPresent();
     }
 
     public static void main(String[] args) {
