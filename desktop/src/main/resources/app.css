@@ -1638,3 +1638,152 @@
 .bento-link:hover {
     -fx-background-color: #f6f7f9;
 }
+
+/* ───────────── Login (gradient panel + form) ───────────── */
+
+.login-root {
+    -fx-background-color: #e8e8ee;
+}
+
+.login-shell {
+    -fx-background-color: white;
+    -fx-background-radius: 26;
+    -fx-padding: 10;
+    -fx-effect: dropshadow(gaussian, rgba(17, 24, 39, 0.10), 40, 0, 0, 12);
+}
+
+.login-art-base {
+    -fx-background-color: linear-gradient(to bottom, #f4f2ff 0%, #ebe7ff 55%, #f6eefe 100%);
+}
+
+.login-art-veil {
+    -fx-background-color: linear-gradient(to bottom, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 30%,
+            rgba(255, 255, 255, 0) 62%, rgba(255, 255, 255, 0.35) 100%);
+}
+
+.icon.login-logo {
+    -fx-stroke: #1b1838;
+    -fx-stroke-width: 2.4;
+}
+
+.login-brand {
+    -fx-font-size: 17px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1b1838;
+}
+
+.login-eyebrow {
+    -fx-font-size: 13px;
+    -fx-text-fill: #3b3561;
+}
+
+.login-claim {
+    -fx-font-size: 27px;
+    -fx-text-fill: #16132e;
+    -fx-line-spacing: 2;
+}
+
+.icon.login-mark {
+    -fx-stroke: #6d5ae6;
+    -fx-stroke-width: 3;
+}
+
+.login-form .login-title {
+    -fx-font-size: 30px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #111118;
+}
+
+.login-subtitle {
+    -fx-font-size: 13px;
+    -fx-text-fill: #9a9cab;
+    -fx-line-spacing: 2;
+}
+
+.login-label {
+    -fx-font-size: 13px;
+    -fx-text-fill: #26263a;
+}
+
+.login-form .text-field, .login-form .password-field {
+    -fx-background-color: #fbfbfd;
+    -fx-border-color: #e6e7ee;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-padding: 11 12;
+    -fx-font-size: 13px;
+}
+
+.login-form .text-field:focused, .login-form .password-field:focused {
+    -fx-border-color: #6d5ae6;
+    -fx-background-color: white;
+}
+
+.password-box .text-field, .password-box .password-field {
+    -fx-padding: 11 44 11 12;
+}
+
+.reveal .icon {
+    -fx-stroke: #9a9cab;
+}
+
+.reveal:hover .icon {
+    -fx-stroke: #6d5ae6;
+}
+
+.login-form .check-box {
+    -fx-text-fill: #4b4d5e;
+    -fx-font-size: 12px;
+}
+
+.login-form .check-box .box {
+    -fx-background-color: white;
+    -fx-border-color: #d4d6e0;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+}
+
+.login-form .check-box:selected .box {
+    -fx-background-color: #6d5ae6;
+    -fx-border-color: #6d5ae6;
+}
+
+.login-form .check-box:selected .mark {
+    -fx-background-color: white;
+}
+
+.login-link {
+    -fx-text-fill: #6d5ae6;
+    -fx-font-size: 12px;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+}
+
+.login-link:visited {
+    -fx-text-fill: #6d5ae6;
+}
+
+.login-cta {
+    -fx-background-color: #14122b;
+    -fx-text-fill: white;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 10;
+    -fx-padding: 12 16;
+    -fx-cursor: hand;
+    -fx-effect: dropshadow(gaussian, rgba(20, 18, 43, 0.35), 18, 0, 0, 8);
+}
+
+.login-cta:hover {
+    -fx-background-color: #262245;
+}
+
+.login-cta:disabled {
+    -fx-opacity: 0.7;
+}
+
+.login-fine {
+    -fx-font-size: 12px;
+    -fx-text-fill: #a3a5b3;
+}
+

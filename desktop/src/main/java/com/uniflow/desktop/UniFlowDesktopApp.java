@@ -65,6 +65,11 @@ import javafx.collections.ListChangeListener;
 import javafx.scene.Node;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.CheckBox;
+import javafx.scene.effect.BoxBlur;
+import javafx.scene.layout.Pane;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Hyperlink;
@@ -339,72 +344,68 @@ public class UniFlowDesktopApp extends Application {
     private void showLoginView() {
         stopNotifications();
 
-        // Left: brand hero
-        StackPane brandTile = new StackPane(Ui.icon(Ui.Icon.CAP, 20));
-        brandTile.getStyleClass().add("brand-tile");
-        HBox brand = new HBox(10, brandTile, Ui.label("UniFlow", "brand-name"));
-        brand.setAlignment(Pos.CENTER_LEFT);
+        StackPane hero = buildLoginHero();
 
-        Label heroTitle = Ui.label("Your semester,\norganised in one place.", "hero-title");
-        heroTitle.setWrapText(true);
-        Label heroText = Ui.label("Plan your workload, run group projects and prepare exams "
-                + "from a single academic command center.", "hero-text");
-        heroText.setWrapText(true);
-
-        VBox features = new VBox(16,
-                heroFeature(Ui.Icon.ZAP, "Smart planner", "Prioritised workload and a daily study plan."),
-                heroFeature(Ui.Icon.USERS, "Group projects", "Kanban tasks, weighted progress and reviews."),
-                heroFeature(Ui.Icon.CAP, "Exam coach", "Quizzes, spaced review and a readiness score."));
-
-        Label footer = Ui.label("Connected to " + API_BASE, "hero-text");
-        footer.setStyle("-fx-font-size: 11px;");
-
-        VBox hero = new VBox(22, brand, Ui.spacer(), heroTitle, heroText, features, Ui.spacer(), footer);
-        hero.getStyleClass().add("login-hero");
-        hero.setPrefWidth(460);
-        hero.setMinWidth(400);
-
-        // Right: sign-in card
+        // Right: sign-in form
+        Node mark = Ui.icon(Ui.Icon.ASTERISK, 30, "login-mark");
         Label title = Ui.label("Welcome back", "login-title");
-        Label subtitle = Ui.label("Sign in to your academic workspace.", "muted");
+        Label subtitle = Ui.label("Sign in to see your deadlines, group projects and exam prep - "
+                + "everything for this semester in one place.", "login-subtitle");
+        subtitle.setWrapText(true);
 
-        TextField emailField = new TextField();
+        String rememberedEmail = PREFS.get("login.email", "");
+        TextField emailField = new TextField(rememberedEmail);
         emailField.setPromptText("you@school.edu");
         PasswordField passwordField = new PasswordField();
         passwordField.setPromptText("Your password");
+        TextField visiblePassword = new TextField();
+        visiblePassword.setPromptText("Your password");
+        visiblePassword.textProperty().bindBidirectional(passwordField.textProperty());
+        visiblePassword.setVisible(false);
+        visiblePassword.setManaged(false);
+        Button reveal = Ui.iconButton(Ui.Icon.EYE, "Show password");
+        reveal.getStyleClass().addAll("flat", "reveal");
+        reveal.setFocusTraversable(false);
+        reveal.setOnAction(e -> {
+            boolean show = !visiblePassword.isVisible();
+            visiblePassword.setVisible(show);
+            visiblePassword.setManaged(show);
+            passwordField.setVisible(!show);
+            passwordField.setManaged(!show);
+            reveal.setGraphic(Ui.icon(show ? Ui.Icon.EYE_OFF : Ui.Icon.EYE, 18));
+            reveal.getTooltip().setText(show ? "Hide password" : "Show password");
+            (show ? visiblePassword : passwordField).requestFocus();
+            (show ? visiblePassword : passwordField).end();
+        });
+        StackPane passwordBox = new StackPane(passwordField, visiblePassword, reveal);
+        StackPane.setAlignment(reveal, Pos.CENTER_RIGHT);
+        StackPane.setMargin(reveal, new Insets(0, 4, 0, 0));
+        passwordBox.getStyleClass().add("password-box");
 
-        Label statusLabel = Ui.label("Ready to connect", "status-line");
+        CheckBox remember = new CheckBox("Remember me");
+        remember.setSelected(!rememberedEmail.isBlank());
+        Hyperlink forgot = new Hyperlink("Forgot password?");
+        forgot.getStyleClass().add("login-link");
+        forgot.setOnAction(e -> showInfo("Forgot your password?",
+                "Ask your school administrator to reset it from Administration → Users. "
+                        + "You'll get a new temporary password right away."));
+        HBox options = new HBox(remember, Ui.spacer(), forgot);
+        options.setAlignment(Pos.CENTER_LEFT);
+
+        Label statusLabel = Ui.label("", "status-line");
         statusLabel.setMaxWidth(Double.MAX_VALUE);
         statusLabel.setWrapText(true);
+        setShown(statusLabel, false);
+        statusLabel.textProperty().addListener((observable, oldValue, newValue) ->
+                setShown(statusLabel, newValue != null && !newValue.isBlank()));
 
-        Button loginButton = Ui.button("Sign in", null, "primary", "login-submit");
+        Button loginButton = Ui.button("Sign in", null, "login-cta");
         loginButton.setDefaultButton(true);
         loginButton.setMaxWidth(Double.MAX_VALUE);
 
-        Button pingButton = Ui.button("Check backend", Ui.Icon.PULSE, "ghost");
 
-        emailField.setOnAction(e -> passwordField.requestFocus());
+        emailField.setOnAction(e -> (visiblePassword.isVisible() ? visiblePassword : passwordField).requestFocus());
 
-        pingButton.setOnAction(e -> {
-            pingButton.setDisable(true);
-            setStatus(statusLabel, "Pinging backend...", null);
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(API_BASE + "/api/v1/ping"))
-                    .timeout(Duration.ofSeconds(4))
-                    .GET()
-                    .build();
-            httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                    .whenComplete((response, error) -> Platform.runLater(() -> {
-                        pingButton.setDisable(false);
-                        if (error != null) {
-                            setStatus(statusLabel, "Backend unreachable: " + describe(error), "error");
-                        } else if (response.statusCode() == 200) {
-                            setStatus(statusLabel, "Backend is online", "ok");
-                        } else {
-                            setStatus(statusLabel, extractErrorMessage(response), "error");
-                        }
-                    }));
-        });
 
         loginButton.setOnAction(e -> {
             String email = emailField.getText().trim();
@@ -464,6 +465,11 @@ public class UniFlowDesktopApp extends Application {
                                 return;
                             }
                             this.currentUser = summary;
+                            if (remember.isSelected()) {
+                                PREFS.put("login.email", email);
+                            } else {
+                                PREFS.remove("login.email");
+                            }
                             showMainView();
                         }));
             } catch (Exception exception) {
@@ -473,31 +479,45 @@ public class UniFlowDesktopApp extends Application {
             }
         });
 
-        VBox form = new VBox(6,
-                Ui.label("Email", "form-label"), emailField,
-                new Region() {{ setMinHeight(6); }},
-                Ui.label("Password", "form-label"), passwordField);
+        VBox form = new VBox(8,
+                Ui.label("Your email", "login-label"), emailField,
+                new Region() {{ setMinHeight(8); }},
+                Ui.label("Password", "login-label"), passwordBox,
+                new Region() {{ setMinHeight(2); }},
+                options);
 
-        HBox pingRow = new HBox(pingButton);
-        pingRow.setAlignment(Pos.CENTER);
+        Hyperlink askAdmin = new Hyperlink("Ask your administrator");
+        askAdmin.getStyleClass().add("login-link");
+        askAdmin.setOnAction(e -> showInfo("Need an account?",
+                "UniFlow accounts are created by your school. Ask your administrator to add you "
+                        + "from Administration → Users; they'll share your email and a temporary password."));
+        HBox foot = new HBox(4, Ui.label("Don't have an account?", "login-fine"), askAdmin);
+        foot.setAlignment(Pos.CENTER);
 
-        VBox card = new VBox(18, new VBox(4, title, subtitle), form, loginButton, statusLabel, pingRow);
-        card.getStyleClass().add("login-card");
-        card.setMaxWidth(400);
-        card.setPrefWidth(400);
-        card.setMaxHeight(Region.USE_PREF_SIZE);
+        VBox formCard = new VBox(14, mark, new VBox(8, title, subtitle), new Region() {{ setMinHeight(4); }},
+                form, loginButton, statusLabel, new Region() {{ setMinHeight(6); }}, foot);
+        formCard.getStyleClass().add("login-form");
+        formCard.setMaxWidth(380);
+        formCard.setPrefWidth(380);
+        formCard.setMaxHeight(Region.USE_PREF_SIZE);
 
-        StackPane formSide = new StackPane(card);
-        formSide.setPadding(new Insets(32));
+        StackPane formSide = new StackPane(formCard);
+        formSide.setPadding(new Insets(24, 40, 24, 40));
         HBox.setHgrow(formSide, Priority.ALWAYS);
 
-        HBox root = new HBox(hero, formSide);
-        root.getStyleClass().add("login-root");
+        HBox shell = new HBox(hero, formSide);
+        shell.getStyleClass().add("login-shell");
+        shell.setMaxSize(1080, 700);
+        shell.setPrefSize(1080, 700);
 
-        Scene scene = new Scene(root, 1100, 720);
+        StackPane root = new StackPane(shell);
+        root.getStyleClass().add("login-root");
+        root.setPadding(new Insets(28));
+
+        Scene scene = new Scene(root, 1180, 780);
         themeScene(scene);
         primaryStage.setScene(scene);
-        Platform.runLater(emailField::requestFocus);
+        Platform.runLater(() -> (rememberedEmail.isBlank() ? emailField : passwordField).requestFocus());
     }
 
     private void showMainView() {
@@ -3255,19 +3275,56 @@ public class UniFlowDesktopApp extends Application {
         }
     }
 
-    private HBox heroFeature(String icon, String title, String text) {
-        StackPane tile = new StackPane(Ui.icon(icon, 18));
-        tile.getStyleClass().add("icon-tile");
-        tile.setMinSize(38, 38);
-        tile.setMaxSize(38, 38);
-        Label heading = Ui.label(title, "strong");
-        Label body = Ui.label(text, "hero-text");
-        body.setStyle("-fx-font-size: 12px;");
-        body.setWrapText(true);
-        HBox row = new HBox(12, tile, new VBox(2, heading, body));
-        row.setAlignment(Pos.CENTER_LEFT);
-        row.getStyleClass().add("hero-feature");
-        return row;
+
+    /** Left login panel: soft drifting colour blobs under a blur, brand on top, the claim at the bottom. */
+    private StackPane buildLoginHero() {
+        Region base = new Region();
+        base.getStyleClass().add("login-art-base");
+
+        Pane blobs = new Pane();
+        double[][] spots = {
+                {300, 420, 230}, {110, 560, 190}, {400, 170, 170}, {70, 130, 150}, {330, 640, 170}, {200, 300, 120}};
+        String[] colors = {"#7c6cff", "#c4b5fd", "#f0abfc", "#a5b4fc", "#5b4bf0", "#fbcfe8"};
+        java.util.Random random = new java.util.Random(7);
+        for (int i = 0; i < spots.length; i++) {
+            Circle blob = new Circle(spots[i][0], spots[i][1], spots[i][2], Color.web(colors[i], 0.85));
+            blobs.getChildren().add(blob);
+            TranslateTransition drift = new TranslateTransition(javafx.util.Duration.seconds(9 + random.nextInt(6)), blob);
+            drift.setByX(random.nextInt(120) - 60);
+            drift.setByY(random.nextInt(120) - 60);
+            drift.setAutoReverse(true);
+            drift.setCycleCount(javafx.animation.Animation.INDEFINITE);
+            drift.play();
+        }
+        blobs.setEffect(new BoxBlur(140, 140, 3));
+        blobs.setManaged(false);
+        blobs.setMouseTransparent(true);
+
+        Region veil = new Region();
+        veil.getStyleClass().add("login-art-veil");
+
+        Node logo = Ui.icon(Ui.Icon.CAP, 22, "login-logo");
+        Label brandName = Ui.label("UniFlow", "login-brand");
+        HBox brand = new HBox(8, logo, brandName);
+        brand.setAlignment(Pos.CENTER_LEFT);
+
+        Label eyebrow = Ui.label("With UniFlow you can easily", "login-eyebrow");
+        Label claim = Ui.label("Plan your semester, run group projects and walk into exams ready.", "login-claim");
+        claim.setWrapText(true);
+        VBox text = new VBox(10, brand, Ui.spacer(), eyebrow, claim);
+        text.setPadding(new Insets(28, 30, 34, 30));
+
+        StackPane art = new StackPane(base, blobs, veil, text);
+        art.getStyleClass().add("login-art");
+        art.setPrefWidth(460);
+        art.setMinWidth(380);
+        Rectangle clip = new Rectangle();
+        clip.setArcWidth(32);
+        clip.setArcHeight(32);
+        clip.widthProperty().bind(art.widthProperty());
+        clip.heightProperty().bind(art.heightProperty());
+        art.setClip(clip);
+        return art;
     }
 
     private void setStatus(Label label, String text, String state) {

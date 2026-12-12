@@ -73,6 +73,10 @@ final class Ui {
         static final String LINK = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7 "
                 + "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";
         static final String PLAY = "M6 3l14 9-14 9z";
+        static final String ASTERISK = "M12 3v18 M4.2 7.5l15.6 9 M4.2 16.5l15.6-9";
+        static final String EYE = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
+        static final String EYE_OFF = "M17.94 17.94A10 10 0 0 1 12 19c-6.5 0-10-7-10-7a18 18 0 0 1 5.06-5.94 "
+                + "M9.9 4.24A9 9 0 0 1 12 4c6.5 0 10 7 10 7a18 18 0 0 1-2.16 3.19 M1 1l22 22 M14.12 14.12a3 3 0 1 1-4.24-4.24";
         static final String SPARK = "M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 "
                 + "M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1";
 
