@@ -256,6 +256,9 @@ final class Ui {
         }
         Duration diff = Duration.between(Instant.now(), when);
         long minutes = diff.toMinutes();
+        if (minutes > -1 && minutes < 2 && diff.getSeconds() < 120) {
+            return "just now";
+        }
         long abs = Math.abs(minutes);
         String amount;
         if (abs < 60) {

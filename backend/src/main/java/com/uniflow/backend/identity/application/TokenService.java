@@ -4,6 +4,7 @@ import com.uniflow.backend.common.error.ApiException;
 import com.uniflow.backend.common.security.SecurityPrincipal;
 import com.uniflow.backend.identity.domain.RefreshToken;
 import com.uniflow.backend.identity.domain.User;
+import com.uniflow.backend.identity.domain.UserStatus;
 import com.uniflow.backend.identity.infrastructure.RefreshTokenRepository;
 import com.uniflow.backend.identity.infrastructure.UserRepository;
 import com.uniflow.shared.dto.TokenResponse;
@@ -142,6 +143,11 @@ public class TokenService {
 
         User user = userRepository.findById(existing.getUserId())
                 .orElseThrow(() -> ApiException.unauthorized("USER_NOT_FOUND", "User not found"));
+
+        if (user.getStatus() != UserStatus.ACTIVE) {
+            refreshTokenRepository.revokeFamily(existing.getFamilyId(), now);
+            throw ApiException.unauthorized("ACCOUNT_INACTIVE", "Your account is not active");
+        }
 
         // Create new token in the same family
         String newRaw = generateSecureOpaqueToken();

@@ -195,6 +195,7 @@ public class UniFlowDesktopApp extends Application {
     private volatile NotificationWebSocketClient notificationSocket;
     private volatile boolean sessionExpired;
     private UserSummary currentUser;
+    private AdminPages adminPages;
     private String fontFamily = "System";
     private final Map<String, Node> pages = new HashMap<>();
     private final Map<String, PageInfo> pageInfo = new HashMap<>();
@@ -550,6 +551,19 @@ public class UniFlowDesktopApp extends Application {
                         }
                     });
         }
+        if (isAdmin()) {
+            adminPages = new AdminPages(this, currentUser.id());
+            registerPage("Admin", "Administration", "School overview and quick actions",
+                    adminPages.overview(), adminPages::loadOverview, adminPages::loadOverview);
+            registerPage("Users", "Users", "Create accounts, disable access and reset passwords",
+                    adminPages.users(), () -> adminPages.loadUsers(0), () -> adminPages.loadUsers(0));
+            registerPage("Academic", "Academic structure", "Academic years, semesters and modules",
+                    adminPages.academic(), adminPages::loadYears, adminPages::loadYears);
+            registerPage("Enrollments", "Enrollments", "Who is enrolled in which module",
+                    adminPages.enrollments(), adminPages::loadEnrollmentModules, adminPages::loadEnrollments);
+            registerPage("Audit", "Audit log", "Every sensitive action, who did it and when",
+                    adminPages.audit(), () -> adminPages.loadAudit(0), () -> adminPages.loadAudit(0));
+        }
         registerPage("Notifications", "Notifications", "Updates from your courses and groups",
                 buildNotificationsTab(), () -> loadNotifications(0), () -> loadNotifications(notificationPage));
         registerPage("Account", "Account", "Profile, session and keyboard shortcuts",
@@ -584,7 +598,7 @@ public class UniFlowDesktopApp extends Application {
         installShortcuts(scene);
         primaryStage.setScene(scene);
 
-        navigate(hasTeacherRole() ? "Teacher" : "Dashboard");
+        navigate(isAdmin() ? "Admin" : hasTeacherRole() ? "Teacher" : "Dashboard");
 
         loadModules();
         loadDashboard();
@@ -2335,7 +2349,7 @@ public class UniFlowDesktopApp extends Application {
         return root;
     }
 
-    private <T> TableColumn<T, String> column(String name, java.util.function.Function<T, String> value) {
+    <T> TableColumn<T, String> column(String name, java.util.function.Function<T, String> value) {
         TableColumn<T, String> result = new TableColumn<>(name);
         result.setCellValueFactory(data -> new ReadOnlyStringWrapper(value.apply(data.getValue())));
         return result;
@@ -2984,7 +2998,7 @@ public class UniFlowDesktopApp extends Application {
         };
     }
 
-    private HttpRequest.Builder authRequest(String path) {
+    HttpRequest.Builder authRequest(String path) {
         return HttpRequest.newBuilder()
                 .uri(URI.create(API_BASE + path))
                 .header("Authorization", "Bearer " + currentTokens.accessToken())
@@ -2992,7 +3006,7 @@ public class UniFlowDesktopApp extends Application {
                 .timeout(Duration.ofSeconds(10));
     }
 
-    private HttpRequest.BodyPublisher jsonBody(Object payload) {
+    HttpRequest.BodyPublisher jsonBody(Object payload) {
         try {
             return HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload));
         } catch (JsonProcessingException exception) {
@@ -3000,7 +3014,7 @@ public class UniFlowDesktopApp extends Application {
         }
     }
 
-    private <T> void sendAsync(
+    <T> void sendAsync(
             Supplier<HttpRequest> requestSupplier,
             TypeReference<T> type,
             Consumer<T> onSuccess,
@@ -3026,11 +3040,11 @@ public class UniFlowDesktopApp extends Application {
                 }));
     }
 
-    private CompletionStage<HttpResponse<String>> sendWithRetry(Supplier<HttpRequest> requestSupplier) {
+    CompletionStage<HttpResponse<String>> sendWithRetry(Supplier<HttpRequest> requestSupplier) {
         return sendWithRetry(requestSupplier, HttpResponse.BodyHandlers.ofString());
     }
 
-    private <T> CompletionStage<HttpResponse<T>> sendWithRetry(
+    <T> CompletionStage<HttpResponse<T>> sendWithRetry(
             Supplier<HttpRequest> requestSupplier, HttpResponse.BodyHandler<T> bodyHandler) {
         return httpClient.sendAsync(requestSupplier.get(), bodyHandler)
                 .thenCompose(response -> {
@@ -3095,6 +3109,10 @@ public class UniFlowDesktopApp extends Application {
                 .anyMatch(role -> role.equals("TEACHER") || role.equals("ADMIN"));
     }
 
+    private boolean isAdmin() {
+        return currentUser != null && currentUser.roles().contains("ADMIN");
+    }
+
     private boolean isStudent() {
         return currentUser != null && currentUser.roles().contains("STUDENT");
     }
@@ -3141,7 +3159,7 @@ public class UniFlowDesktopApp extends Application {
         showLoginView();
     }
 
-    private String extractErrorMessage(HttpResponse<String> response) {
+    String extractErrorMessage(HttpResponse<String> response) {
         try {
             ApiError error = objectMapper.readValue(response.body(), ApiError.class);
             if (error != null && error.code() != null && error.message() != null) {
@@ -3152,7 +3170,7 @@ public class UniFlowDesktopApp extends Application {
         return "HTTP " + response.statusCode();
     }
 
-    private String describe(Throwable error) {
+    String describe(Throwable error) {
         Throwable current = error;
         while (current.getCause() != null) {
             current = current.getCause();
@@ -3160,7 +3178,7 @@ public class UniFlowDesktopApp extends Application {
         return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
     }
 
-    private void showInfo(String title, String message) {
+    void showInfo(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle("UniFlow");
         alert.setHeaderText(title);
@@ -3169,7 +3187,7 @@ public class UniFlowDesktopApp extends Application {
         alert.showAndWait();
     }
 
-    private void showError(String message) {
+    void showError(String message) {
         boolean expired = sessionExpired;
         if ((currentTokens == null && !expired) || !errorShowing.compareAndSet(false, true)) {
             return;
@@ -3284,6 +3302,15 @@ public class UniFlowDesktopApp extends Application {
         brand.getStyleClass().add("brand-row");
 
         VBox nav = new VBox(2);
+        if (isAdmin()) {
+            nav.getChildren().add(Ui.label("ADMINISTRATION", "section-label"));
+            nav.getChildren().addAll(
+                    navItem("Admin", "Overview", Ui.Icon.LAYERS),
+                    navItem("Users", "Users", Ui.Icon.USER),
+                    navItem("Academic", "Academic structure", Ui.Icon.BOOK),
+                    navItem("Enrollments", "Enrollments", Ui.Icon.LINK),
+                    navItem("Audit", "Audit log", Ui.Icon.FILE));
+        }
         nav.getChildren().add(Ui.label("PLANNING", "section-label"));
         nav.getChildren().addAll(
                 navItem("Dashboard", "Dashboard", Ui.Icon.HOME),
@@ -3425,7 +3452,7 @@ public class UniFlowDesktopApp extends Application {
         });
     }
 
-    private void navigate(String key) {
+    void navigate(String key) {
         Node page = pages.get(key);
         if (page == null) {
             return;
@@ -3457,7 +3484,7 @@ public class UniFlowDesktopApp extends Application {
     }
 
     /** Short, non-blocking confirmation in the bottom-right corner. */
-    private void toast(String message, boolean error) {
+    void toast(String message, boolean error) {
         if (toastHost == null) {
             return;
         }
@@ -3482,7 +3509,7 @@ public class UniFlowDesktopApp extends Application {
         new SequentialTransition(in, out).play();
     }
 
-    private ScrollPane scrollPage(Node content) {
+    ScrollPane scrollPage(Node content) {
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("scroll-pane");
@@ -3490,7 +3517,7 @@ public class UniFlowDesktopApp extends Application {
         return scroll;
     }
 
-    private static void setShown(Node node, boolean shown) {
+    static void setShown(Node node, boolean shown) {
         node.setVisible(shown);
         node.setManaged(shown);
     }
@@ -3563,7 +3590,7 @@ public class UniFlowDesktopApp extends Application {
         loadActivities(0);
     }
 
-    private ToggleButton segment(String text, String icon, ToggleGroup group) {
+    ToggleButton segment(String text, String icon, ToggleGroup group) {
         ToggleButton button = new ToggleButton(text);
         if (icon != null) {
             button.setGraphic(Ui.icon(icon, 15));
@@ -3729,7 +3756,7 @@ public class UniFlowDesktopApp extends Application {
         return card;
     }
 
-    private <T> TableColumn<T, String> pillColumn(String name, java.util.function.Function<T, String> value) {
+    <T> TableColumn<T, String> pillColumn(String name, java.util.function.Function<T, String> value) {
         TableColumn<T, String> column = column(name, value);
         column.setCellFactory(col -> new TableCell<>() {
             @Override
@@ -4019,7 +4046,7 @@ public class UniFlowDesktopApp extends Application {
         }
     }
 
-    private GridPane bentoGrid(int rows) {
+    GridPane bentoGrid(int rows) {
         GridPane grid = new GridPane();
         grid.setHgap(18);
         grid.setVgap(18);
@@ -4038,7 +4065,7 @@ public class UniFlowDesktopApp extends Application {
         return grid;
     }
 
-    private VBox listTile(String title, VBox list, Node... trailing) {
+    VBox listTile(String title, VBox list, Node... trailing) {
         HBox header = new HBox(8, Ui.label(title, "bento-title"), Ui.spacer());
         header.getChildren().addAll(trailing);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -4545,7 +4572,7 @@ public class UniFlowDesktopApp extends Application {
     }
 
     /** OK/Cancel confirmation; returns true only when the user confirms. */
-    private boolean confirm(String title, String header, String content, String confirmText) {
+    boolean confirm(String title, String header, String content, String confirmText) {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle(title);
         alert.setHeaderText(header);
