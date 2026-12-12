@@ -44,6 +44,7 @@ import com.uniflow.shared.dto.SubmissionVersionResponse;
 import com.uniflow.shared.dto.RefreshRequest;
 import com.uniflow.shared.dto.StudyDay;
 import com.uniflow.shared.dto.StudyPlanCollision;
+import com.uniflow.shared.dto.StudyPlanItem;
 import com.uniflow.shared.dto.StudyPlanResponse;
 import com.uniflow.shared.dto.TokenResponse;
 import com.uniflow.shared.dto.UnreadCountResponse;
@@ -55,6 +56,34 @@ import com.uniflow.shared.dto.UserSummary;
 import com.uniflow.shared.dto.WeakTopicResponse;
 import com.uniflow.shared.dto.WorkloadItem;
 import javafx.application.Application;
+import javafx.animation.FadeTransition;
+import javafx.animation.ParallelTransition;
+import javafx.animation.SequentialTransition;
+import javafx.animation.TranslateTransition;
+import javafx.collections.ListChangeListener;
+import javafx.scene.Node;
+import javafx.scene.chart.PieChart;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ProgressBar;
+import javafx.scene.control.Slider;
+import javafx.scene.control.Spinner;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.StackPane;
+import javafx.scene.shape.Circle;
+import javafx.scene.shape.Rectangle;
+import javafx.stage.Window;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.prefs.Preferences;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -71,8 +100,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Tab;
-import javafx.scene.control.TabPane;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -130,6 +157,14 @@ public class UniFlowDesktopApp extends Application {
     private static final int PAGE_SIZE = 10;
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm").withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter SHORT_DATE =
+            DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH).withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter LONG_DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH);
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final Preferences PREFS = Preferences.userNodeForPackage(UniFlowDesktopApp.class);
+
+    private record PageInfo(String title, String subtitle, Runnable onShow, Runnable refresh) {
+    }
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -158,25 +193,51 @@ public class UniFlowDesktopApp extends Application {
     private volatile NotificationWebSocketClient notificationSocket;
     private volatile boolean sessionExpired;
     private UserSummary currentUser;
-    private TabPane tabs;
+    private String fontFamily = "System";
+    private final Map<String, Node> pages = new HashMap<>();
+    private final Map<String, PageInfo> pageInfo = new HashMap<>();
+    private final Map<String, ToggleButton> navButtons = new LinkedHashMap<>();
+    private final List<String> navOrder = new ArrayList<>();
+    private ToggleGroup navGroup = new ToggleGroup();
+    private StackPane pageHost;
+    private String currentPage;
+    private Label pageTitle;
+    private Label pageSubtitle;
+    private TextField globalSearch;
+    private Label bellBadge;
+    private VBox toastHost;
+    private Label focusValue;
+    private Label focusText;
 
     private Label totalHoursValue;
     private Label dailyHoursValue;
     private Label highWorkloadValue;
     private Label farthestDeadlineValue;
-    private TableView<WorkloadItem> todayTable;
-    private TableView<WorkloadItem> upcomingTable;
-    private TableView<WorkloadItem> overdueTable;
+    private Label overdueValue;
+    private Label overdueBannerText;
+    private HBox overdueBanner;
+    private boolean overdueBannerDismissed;
+    private VBox todayList;
+    private VBox upcomingList;
+    private VBox overdueList;
+    private PieChart workloadChart;
+    private Label donutTotal;
+    private FlowPane workloadLegend;
     private Label dashboardStatus;
 
     private Label unreadBadge;
-    private ComboBox<String> notificationFilter;
-    private TableView<NotificationResponse> notificationTable;
+    private String notificationMode = "All";
+    private ListView<NotificationResponse> notificationTable;
     private Label notificationStatus;
     private int notificationPage;
     private int notificationTotalPages;
 
-    private TableView<StudyDay> scheduleTable;
+    private Spinner<Integer> hoursPerDay;
+    private ComboBox<Integer> planDays;
+    private ProgressBar scheduleCoverage;
+    private VBox scheduleCollisions;
+    private FlowPane scheduleDays;
+    private boolean scheduleLoaded;
     private Label scheduleStatus;
     private Label scheduleSummary;
 
@@ -192,7 +253,15 @@ public class UniFlowDesktopApp extends Application {
     private Button previousPageButton;
     private Button nextPageButton;
     private Label detailTitle;
-    private Label detailMeta;
+    private BorderPane activitiesPage;
+    private VBox activityDrawer;
+    private HBox activityBoard;
+    private Label drawerCreated;
+    private GridPane drawerProps;
+    private VBox drawerProgress;
+    private VBox drawerAttachments;
+    private final Map<UUID, Node> activityCards = new HashMap<>();
+    private UUID pendingActivityId;
     private Label detailDescription;
     private Button startButton;
     private Button completeButton;
@@ -212,6 +281,10 @@ public class UniFlowDesktopApp extends Application {
     private Button requestChangesButton;
     private Button underReviewButton;
     private VBox submissionDetailBox;
+    private Label teacherGroupsValue;
+    private Label teacherRiskValue;
+    private Label teacherInactiveValue;
+    private Label teacherQueueValue;
 
     private ComboBox<ActivityResponse> intelligenceProjectFilter;
     private TableView<HeatmapRowResponse> heatmapTable;
@@ -227,6 +300,8 @@ public class UniFlowDesktopApp extends Application {
     private Label examSummary;
     private Label examScoreLabel;
     private Label readinessLabel;
+    private Label readinessCaption;
+    private ProgressBar readinessBar;
     private Label assistantAnswer;
     private UUID selectedMaterialVersionId;
     private UUID selectedQuizId;
@@ -234,8 +309,13 @@ public class UniFlowDesktopApp extends Application {
     private UUID selectedAttemptId;
     private List<QuizQuestionResponse> currentQuestions = new ArrayList<>();
 
-    private TableView<GroupResponse> groupTable;
-    private TableView<TaskResponse> groupTaskTable;
+    private ListView<GroupResponse> groupTable;
+    private HBox taskBoard;
+    private TaskResponse selectedTask;
+    private final Map<UUID, Node> taskCards = new HashMap<>();
+    private ProgressBar groupProgressBar;
+    private Label groupTitle;
+    private StackPane groupAvatar;
     private Label groupStatus;
     private Label groupProgressLabel;
     private Label groupMembersLabel;
@@ -250,62 +330,83 @@ public class UniFlowDesktopApp extends Application {
     @Override
     public void start(Stage stage) {
         this.primaryStage = stage;
+        this.fontFamily = Ui.pickFont(List.of("Inter", "Lato", "Segoe UI", "Ubuntu", "Noto Sans",
+                "Helvetica Neue", "DejaVu Sans"));
+        installDialogTheme();
         stage.setTitle("UniFlow — Intelligent Academic Command Center");
-        stage.setMinWidth(1000);
-        stage.setMinHeight(700);
+        stage.setMinWidth(1100);
+        stage.setMinHeight(720);
         showLoginView();
         stage.show();
     }
 
     private void showLoginView() {
         stopNotifications();
-        Label title = new Label("UniFlow");
-        title.getStyleClass().add("title");
 
-        Label subtitle = new Label("Intelligent Academic Command Center");
-        subtitle.getStyleClass().add("subtitle");
+        // Left: brand hero
+        StackPane brandTile = new StackPane(Ui.icon(Ui.Icon.CAP, 20));
+        brandTile.getStyleClass().add("brand-tile");
+        HBox brand = new HBox(10, brandTile, Ui.label("UniFlow", "brand-name"));
+        brand.setAlignment(Pos.CENTER_LEFT);
 
-        Label emailLabel = new Label("Email");
-        emailLabel.getStyleClass().add("form-label");
+        Label heroTitle = Ui.label("Your semester,\norganised in one place.", "hero-title");
+        heroTitle.setWrapText(true);
+        Label heroText = Ui.label("Plan your workload, run group projects and prepare exams "
+                + "from a single academic command center.", "hero-text");
+        heroText.setWrapText(true);
+
+        VBox features = new VBox(16,
+                heroFeature(Ui.Icon.ZAP, "Smart planner", "Prioritised workload and a daily study plan."),
+                heroFeature(Ui.Icon.USERS, "Group projects", "Kanban tasks, weighted progress and reviews."),
+                heroFeature(Ui.Icon.CAP, "Exam coach", "Quizzes, spaced review and a readiness score."));
+
+        Label footer = Ui.label("Connected to " + API_BASE, "hero-text");
+        footer.setStyle("-fx-font-size: 11px;");
+
+        VBox hero = new VBox(22, brand, Ui.spacer(), heroTitle, heroText, features, Ui.spacer(), footer);
+        hero.getStyleClass().add("login-hero");
+        hero.setPrefWidth(460);
+        hero.setMinWidth(400);
+
+        // Right: sign-in card
+        Label title = Ui.label("Welcome back", "login-title");
+        Label subtitle = Ui.label("Sign in to your academic workspace.", "muted");
+
         TextField emailField = new TextField();
-        emailField.setPromptText("Enter your academic email");
-
-        Label passwordLabel = new Label("Password");
-        passwordLabel.getStyleClass().add("form-label");
+        emailField.setPromptText("you@school.edu");
         PasswordField passwordField = new PasswordField();
-        passwordField.setPromptText("Enter your password");
+        passwordField.setPromptText("Your password");
 
-        Label statusLabel = new Label("Ready to connect to " + API_BASE);
-        statusLabel.getStyleClass().add("details");
+        Label statusLabel = Ui.label("Ready to connect", "status-line");
+        statusLabel.setMaxWidth(Double.MAX_VALUE);
+        statusLabel.setWrapText(true);
 
-        Button loginButton = new Button("Log in");
-        loginButton.getStyleClass().add("primary");
+        Button loginButton = Ui.button("Sign in", null, "primary", "login-submit");
+        loginButton.setDefaultButton(true);
+        loginButton.setMaxWidth(Double.MAX_VALUE);
 
-        Button pingButton = new Button("Check Backend");
-        pingButton.getStyleClass().add("secondary");
+        Button pingButton = Ui.button("Check backend", Ui.Icon.PULSE, "ghost");
 
-        HBox actions = new HBox(12, loginButton, pingButton);
-        actions.setAlignment(Pos.CENTER);
-
-        VBox formCard = new VBox(10, emailLabel, emailField, passwordLabel, passwordField, actions, statusLabel);
-        formCard.getStyleClass().add("card");
-        formCard.setMaxWidth(420);
+        emailField.setOnAction(e -> passwordField.requestFocus());
 
         pingButton.setOnAction(e -> {
             pingButton.setDisable(true);
-            statusLabel.setText("Pinging backend...");
+            setStatus(statusLabel, "Pinging backend...", null);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(API_BASE + "/api/v1/ping"))
                     .timeout(Duration.ofSeconds(4))
                     .GET()
                     .build();
             httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                    .thenApply(response -> response.statusCode() == 200
-                            ? "Backend is ONLINE (" + response.statusCode() + ")"
-                            : extractErrorMessage(response))
-                    .whenComplete((message, error) -> Platform.runLater(() -> {
+                    .whenComplete((response, error) -> Platform.runLater(() -> {
                         pingButton.setDisable(false);
-                        statusLabel.setText(error != null ? describe(error) : message);
+                        if (error != null) {
+                            setStatus(statusLabel, "Backend unreachable: " + describe(error), "error");
+                        } else if (response.statusCode() == 200) {
+                            setStatus(statusLabel, "Backend is online", "ok");
+                        } else {
+                            setStatus(statusLabel, extractErrorMessage(response), "error");
+                        }
                     }));
         });
 
@@ -313,12 +414,13 @@ public class UniFlowDesktopApp extends Application {
             String email = emailField.getText().trim();
             String password = passwordField.getText();
             if (email.isBlank() || password.isBlank()) {
-                statusLabel.setText("Please enter email and password");
+                setStatus(statusLabel, "Please enter your email and password", "error");
                 return;
             }
 
             loginButton.setDisable(true);
-            statusLabel.setText("Authenticating...");
+            loginButton.setText("Signing in...");
+            setStatus(statusLabel, "Authenticating...", null);
 
             try {
                 String payload = objectMapper.writeValueAsString(new LoginRequest(email, password));
@@ -360,8 +462,9 @@ public class UniFlowDesktopApp extends Application {
                         })
                         .whenComplete((summary, error) -> Platform.runLater(() -> {
                             loginButton.setDisable(false);
+                            loginButton.setText("Sign in");
                             if (error != null) {
-                                statusLabel.setText("Login failed: " + describe(error));
+                                setStatus(statusLabel, "Login failed: " + describe(error), "error");
                                 return;
                             }
                             this.currentUser = summary;
@@ -369,45 +472,124 @@ public class UniFlowDesktopApp extends Application {
                         }));
             } catch (Exception exception) {
                 loginButton.setDisable(false);
-                statusLabel.setText("Error: " + exception.getMessage());
+                loginButton.setText("Sign in");
+                setStatus(statusLabel, "Error: " + exception.getMessage(), "error");
             }
         });
 
-        VBox root = new VBox(20, title, subtitle, formCard);
-        root.setAlignment(Pos.CENTER);
-        root.getStyleClass().add("root-pane");
+        VBox form = new VBox(6,
+                Ui.label("Email", "form-label"), emailField,
+                new Region() {{ setMinHeight(6); }},
+                Ui.label("Password", "form-label"), passwordField);
 
-        Scene scene = new Scene(root, 640, 520);
-        scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/app.css")).toExternalForm());
+        HBox pingRow = new HBox(pingButton);
+        pingRow.setAlignment(Pos.CENTER);
+
+        VBox card = new VBox(18, new VBox(4, title, subtitle), form, loginButton, statusLabel, pingRow);
+        card.getStyleClass().add("login-card");
+        card.setMaxWidth(400);
+        card.setPrefWidth(400);
+        card.setMaxHeight(Region.USE_PREF_SIZE);
+
+        StackPane formSide = new StackPane(card);
+        formSide.setPadding(new Insets(32));
+        HBox.setHgrow(formSide, Priority.ALWAYS);
+
+        HBox root = new HBox(hero, formSide);
+        root.getStyleClass().add("login-root");
+
+        Scene scene = new Scene(root, 1100, 720);
+        themeScene(scene);
         primaryStage.setScene(scene);
+        Platform.runLater(emailField::requestFocus);
     }
 
     private void showMainView() {
-        BorderPane root = new BorderPane();
-        root.getStyleClass().add("main-root");
-        root.setTop(buildHeader());
+        pages.clear();
+        navGroup = new ToggleGroup();
+        pageInfo.clear();
+        navButtons.clear();
+        navOrder.clear();
+        pageHost = new StackPane();
+        pageHost.getStyleClass().add("page-host");
 
-        tabs = new TabPane();
-        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        String first = currentUser.firstName() == null ? "" : currentUser.firstName();
+        registerPage("Dashboard", greeting() + ", " + first,
+                "Here is what needs your attention · " + LONG_DAY.format(LocalDate.now()),
+                buildDashboardTab(), null, this::loadDashboard);
+        registerPage("Activities", "Activities", "Courses, TDs, TPs, projects and exams",
+                buildActivitiesTab(), null, () -> loadActivities(activityPage));
+        registerPage("Calendar", "Calendar", "Every deadline, month by month",
+                buildCalendarTab(), null, this::loadCalendar);
+        registerPage("Scheduler", "Smart Scheduler", "A study plan built from your deadlines and capacity",
+                buildSchedulerTab(), () -> {
+                    if (!scheduleLoaded) {
+                        loadSchedule();
+                    }
+                }, this::loadSchedule);
+        registerPage("Groups", "Groups", "Project teams, task board and weighted progress",
+                buildGroupsTab(), null, () -> {
+                    loadGroups();
+                    if (selectedGroupId != null) {
+                        loadGroupDetailById(selectedGroupId);
+                    }
+                });
+        registerPage("Exam Coach", "Exam Coach", "Materials, quizzes, spaced review and readiness",
+                buildExamTab(), null, () -> {
+                    if (examModuleFilter.getValue() != null) {
+                        loadExamData(examModuleFilter.getValue().id());
+                    }
+                });
         if (hasTeacherRole()) {
-            tabs.getTabs().add(new Tab("Teacher", buildTeacherTab()));
-            tabs.getTabs().add(new Tab("Intelligence", buildIntelligenceTab()));
+            registerPage("Teacher", "Review Desk", "Class overview and submission review",
+                    buildTeacherTab(), null, () -> {
+                        if (teacherProjectFilter.getValue() != null) {
+                            loadTeacherOverview(teacherProjectFilter.getValue().id());
+                            loadReviewQueue(teacherProjectFilter.getValue().id());
+                        }
+                    });
+            registerPage("Intelligence", "Group Intelligence", "Health, risk and verified contribution",
+                    buildIntelligenceTab(), null, () -> {
+                        if (intelligenceProjectFilter.getValue() != null) {
+                            loadHeatmap(intelligenceProjectFilter.getValue().id());
+                        }
+                    });
         }
-        tabs.getTabs().addAll(
-                new Tab("Dashboard", buildDashboardTab()),
-                new Tab("Activities", buildActivitiesTab()),
-                new Tab("Groups", buildGroupsTab()),
-                new Tab("Calendar", buildCalendarTab()),
-                new Tab("Exam Coach", buildExamTab()),
-                new Tab("Notifications", buildNotificationsTab()),
-                new Tab("Scheduler", buildSchedulerTab()),
-                new Tab("Account", buildAccountTab())
-        );
-        root.setCenter(tabs);
+        registerPage("Notifications", "Notifications", "Updates from your courses and groups",
+                buildNotificationsTab(), () -> loadNotifications(0), () -> loadNotifications(notificationPage));
+        registerPage("Account", "Account", "Profile, session and keyboard shortcuts",
+                buildAccountTab(), null, null);
 
-        Scene scene = new Scene(root, 1280, 720);
-        scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/app.css")).toExternalForm());
+        VBox workspace = new VBox(buildTopbar(), pageHost);
+        workspace.getStyleClass().add("workspace");
+        VBox.setVgrow(pageHost, Priority.ALWAYS);
+        Rectangle clip = new Rectangle();
+        clip.setArcWidth(28);
+        clip.setArcHeight(28);
+        clip.widthProperty().bind(workspace.widthProperty());
+        clip.heightProperty().bind(workspace.heightProperty());
+        workspace.setClip(clip);
+
+        BorderPane shell = new BorderPane();
+        shell.setLeft(buildSidebar());
+        shell.setCenter(workspace);
+        BorderPane.setMargin(workspace, new Insets(10, 10, 10, 0));
+
+        toastHost = new VBox(8);
+        toastHost.setAlignment(Pos.BOTTOM_RIGHT);
+        toastHost.setPickOnBounds(false);
+        toastHost.setMouseTransparent(true);
+        toastHost.setPadding(new Insets(24));
+
+        StackPane root = new StackPane(shell, toastHost);
+        root.getStyleClass().add("main-root");
+
+        Scene scene = new Scene(root, 1360, 820);
+        themeScene(scene);
+        installShortcuts(scene);
         primaryStage.setScene(scene);
+
+        navigate(hasTeacherRole() ? "Teacher" : "Dashboard");
 
         loadModules();
         loadDashboard();
@@ -418,178 +600,213 @@ public class UniFlowDesktopApp extends Application {
         startNotifications();
     }
 
-    private HBox buildHeader() {
-        Label brand = new Label("UniFlow");
-        brand.getStyleClass().add("app-title");
-        Label subtitle = new Label("Intelligent Academic Command Center");
-        subtitle.getStyleClass().add("subtitle");
-        VBox brandBox = new VBox(2, brand, subtitle);
-
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-
-        Label user = new Label(currentUser.firstName() + " " + currentUser.lastName()
-                + " · " + String.join(", ", currentUser.roles()));
-        user.getStyleClass().add("app-user");
-
-        Button notificationButton = new Button("Notifications");
-        notificationButton.getStyleClass().add("secondary");
-        notificationButton.setOnAction(e -> selectTab("Notifications"));
-        unreadBadge = new Label("0");
-        unreadBadge.getStyleClass().add("unread-badge");
-        HBox notificationBox = new HBox(6, notificationButton, unreadBadge);
-        notificationBox.setAlignment(Pos.CENTER_LEFT);
-
-        Button logout = new Button("Log out");
-        logout.getStyleClass().add("secondary");
-        logout.setOnAction(e -> logout());
-
-        HBox header = new HBox(12, brandBox, spacer, notificationBox, user, logout);
-        header.setAlignment(Pos.CENTER_LEFT);
-        header.getStyleClass().add("app-header");
-        return header;
-    }
-
     private VBox buildDashboardTab() {
-        totalHoursValue = metricValue();
-        dailyHoursValue = metricValue();
-        highWorkloadValue = metricValue();
-        farthestDeadlineValue = metricValue();
+        totalHoursValue = Ui.label("—", "stat-value");
+        dailyHoursValue = Ui.label("—", "stat-value");
+        overdueValue = Ui.label("—", "stat-value");
+        farthestDeadlineValue = Ui.label("—", "stat-value");
+        highWorkloadValue = Ui.label("", "stat-hint");
 
-        HBox metrics = new HBox(14,
-                metricCard("Remaining hours", totalHoursValue),
-                metricCard("Recommended today", dailyHoursValue),
-                metricCard("High workload", highWorkloadValue),
-                metricCard("Farthest deadline", farthestDeadlineValue)
-        );
-        metrics.setAlignment(Pos.CENTER_LEFT);
+        HBox stats = new HBox(14,
+                statCard("Remaining workload", totalHoursValue, Ui.label("hours across all activities", "stat-hint"),
+                        Ui.Icon.TIMER, "violet"),
+                statCard("Recommended today", dailyHoursValue, Ui.label("to stay on track", "stat-hint"),
+                        Ui.Icon.ZAP, "blue"),
+                statCard("Overdue", overdueValue, highWorkloadValue, Ui.Icon.ALERT, "rose"),
+                statCard("Farthest deadline", farthestDeadlineValue, Ui.label("days ahead", "stat-hint"),
+                        Ui.Icon.FLAG, "amber"));
 
-        todayTable = workloadTable("No activities planned for today");
-        upcomingTable = workloadTable("No upcoming deadlines");
-        overdueTable = workloadTable("Nothing overdue");
+        // Dismissible overdue banner
+        overdueBannerText = Ui.label("", "banner-strong");
+        Hyperlink reviewLink = new Hyperlink("Open activities");
+        reviewLink.getStyleClass().add("link");
+        reviewLink.setOnAction(e -> navigate("Activities"));
+        Button closeBanner = Ui.iconButton(Ui.Icon.CLOSE, "Dismiss");
+        closeBanner.getStyleClass().add("flat");
+        overdueBanner = new HBox(10, Ui.icon(Ui.Icon.ALERT, 18), overdueBannerText,
+                Ui.label("Catch up before new deadlines pile on."), reviewLink, Ui.spacer(), closeBanner);
+        overdueBanner.setAlignment(Pos.CENTER_LEFT);
+        overdueBanner.getStyleClass().addAll("banner", "warn");
+        closeBanner.setOnAction(e -> {
+            overdueBannerDismissed = true;
+            setShown(overdueBanner, false);
+        });
+        setShown(overdueBanner, false);
 
-        VBox upcomingBox = section("Upcoming deadlines", upcomingTable);
-        VBox overdueBox = section("Overdue", overdueTable);
-        HBox lists = new HBox(14, upcomingBox, overdueBox);
-        HBox.setHgrow(upcomingBox, Priority.ALWAYS);
-        HBox.setHgrow(overdueBox, Priority.ALWAYS);
+        // Today's plan
+        todayList = new VBox(8);
+        dashboardStatus = Ui.label("Loading...", "muted");
+        VBox todayCard = Ui.card("Today's plan", dashboardStatus);
+        todayCard.getChildren().add(todayList);
+        HBox.setHgrow(todayCard, Priority.ALWAYS);
+        todayCard.setMaxWidth(Double.MAX_VALUE);
 
-        dashboardStatus = new Label("Loading dashboard...");
-        dashboardStatus.getStyleClass().add("details");
-        Button refresh = new Button("Refresh");
-        refresh.getStyleClass().add("secondary");
-        refresh.setOnAction(e -> loadDashboard());
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox toolbar = new HBox(10, new Label("Planner"), spacer, dashboardStatus, refresh);
-        toolbar.setAlignment(Pos.CENTER_LEFT);
-        Label plannerLabel = (Label) toolbar.getChildren().get(0);
-        plannerLabel.getStyleClass().add("section-title");
+        // Workload by module (donut)
+        workloadChart = new PieChart();
+        workloadChart.setLegendVisible(false);
+        workloadChart.setLabelsVisible(false);
+        workloadChart.setStartAngle(90);
+        workloadChart.setPrefSize(200, 200);
+        workloadChart.setMinSize(200, 200);
+        workloadChart.setMaxSize(200, 200);
+        workloadChart.setAnimated(false);
+        donutTotal = Ui.label("—", "big-number");
+        Circle hole = new Circle(58);
+        hole.setStyle("-fx-fill: white;");
+        StackPane donut = new StackPane(workloadChart, hole,
+                new VBox(0, Ui.label("Total", "muted"), donutTotal) {{ setAlignment(Pos.CENTER); }});
+        donut.setPrefSize(200, 200);
+        workloadLegend = new FlowPane(12, 8);
+        workloadLegend.setAlignment(Pos.CENTER);
+        VBox chartCard = Ui.card("Workload by module");
+        chartCard.getChildren().addAll(donut, workloadLegend);
+        chartCard.setAlignment(Pos.TOP_CENTER);
+        chartCard.setMinWidth(300);
+        chartCard.setPrefWidth(320);
 
-        VBox content = new VBox(16, toolbar, metrics, section("Today's plan", todayTable), lists);
-        content.setPadding(new Insets(18));
+        HBox middle = new HBox(14, todayCard, chartCard);
 
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("scroll-pane");
+        upcomingList = new VBox(8);
+        overdueList = new VBox(8);
+        VBox upcomingCard = Ui.card("Upcoming deadlines");
+        upcomingCard.getChildren().add(upcomingList);
+        VBox overdueCard = Ui.card("Overdue");
+        overdueCard.getChildren().add(overdueList);
+        HBox.setHgrow(upcomingCard, Priority.ALWAYS);
+        HBox.setHgrow(overdueCard, Priority.ALWAYS);
+        upcomingCard.setMaxWidth(Double.MAX_VALUE);
+        overdueCard.setMaxWidth(Double.MAX_VALUE);
+        upcomingCard.setPrefWidth(400);
+        overdueCard.setPrefWidth(400);
+        HBox lists = new HBox(14, upcomingCard, overdueCard);
 
-        VBox root = new VBox(scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
+        VBox content = new VBox(16, overdueBanner, stats, middle, lists);
+        content.getStyleClass().add("page-body");
+
+        VBox root = new VBox(scrollPage(content));
+        VBox.setVgrow(root.getChildren().get(0), Priority.ALWAYS);
+        root.getStyleClass().add("page");
         return root;
     }
 
-    private VBox buildActivitiesTab() {
+    private BorderPane buildActivitiesTab() {
         moduleFilter = new ComboBox<>();
         moduleFilter.setPromptText("All modules");
-        moduleFilter.setPrefWidth(220);
+        moduleFilter.setPrefWidth(200);
         moduleFilter.setCellFactory(list -> moduleCell());
         moduleFilter.setButtonCell(moduleCell());
+        moduleFilter.setOnAction(e -> loadActivities(0));
 
         typeFilter = new ComboBox<>(FXCollections.observableArrayList(
                 "All types", "COURSE", "TD", "TP", "PROJECT", "EXAM"));
         typeFilter.setValue("All types");
+        typeFilter.setOnAction(e -> loadActivities(0));
 
         statusFilter = new ComboBox<>(FXCollections.observableArrayList(isStudent()
                 ? List.of("All statuses", "PUBLISHED")
                 : List.of("All statuses", "DRAFT", "PUBLISHED", "CLOSED", "ARCHIVED")));
         statusFilter.setValue("All statuses");
+        statusFilter.setOnAction(e -> loadActivities(0));
 
         searchField = new TextField();
         searchField.setPromptText("Search title or description");
-        searchField.setPrefWidth(240);
         searchField.setOnAction(e -> loadActivities(0));
+        HBox searchBox = new HBox(4, Ui.icon(Ui.Icon.SEARCH, 16), searchField);
+        searchBox.setAlignment(Pos.CENTER_LEFT);
+        searchBox.getStyleClass().add("search-box");
+        searchBox.setPrefWidth(250);
+        HBox.setHgrow(searchField, Priority.ALWAYS);
 
         fromPicker = new DatePicker();
-        fromPicker.setPromptText("From date");
+        fromPicker.setPromptText("From");
+        fromPicker.setPrefWidth(130);
+        fromPicker.setOnAction(e -> loadActivities(0));
         toPicker = new DatePicker();
-        toPicker.setPromptText("To date");
+        toPicker.setPromptText("To");
+        toPicker.setPrefWidth(130);
+        toPicker.setOnAction(e -> loadActivities(0));
 
-        Button search = new Button("Search");
-        search.getStyleClass().add("primary");
-        search.setOnAction(e -> loadActivities(0));
+        Button reset = Ui.button("Reset", null, "ghost");
+        reset.setOnAction(e -> {
+            searchField.clear();
+            typeFilter.setValue("All types");
+            statusFilter.setValue("All statuses");
+            fromPicker.setValue(null);
+            toPicker.setValue(null);
+            if (!moduleFilter.getItems().isEmpty()) {
+                moduleFilter.getSelectionModel().selectFirst();
+            }
+            loadActivities(0);
+        });
 
-        HBox filters = new HBox(10, moduleFilter, typeFilter, statusFilter, fromPicker, toPicker, searchField, search);
+        FlowPane filters = new FlowPane(8, 8, searchBox, moduleFilter, typeFilter, statusFilter,
+                fromPicker, toPicker, reset);
         filters.setAlignment(Pos.CENTER_LEFT);
         filters.getStyleClass().add("filter-bar");
+
+        // View switcher (List / Board), remembered between sessions
+        ToggleGroup viewGroup = new ToggleGroup();
+        ToggleButton boardToggle = segment("Board", Ui.Icon.BOARD, viewGroup);
+        ToggleButton listToggle = segment("List", Ui.Icon.LIST, viewGroup);
+        HBox switcher = new HBox(2, boardToggle, listToggle);
+        switcher.getStyleClass().add("segmented");
+        switcher.setMaxWidth(Region.USE_PREF_SIZE);
+
+        activityStatus = Ui.label("Loading activities...", "muted");
+        HBox toolbar = new HBox(12, switcher, Ui.spacer(), activityStatus);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
 
         activityTable = activityTable();
         activityTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> updateActivityDetail(newValue));
 
-        detailTitle = new Label("Select an activity");
-        detailTitle.getStyleClass().add("detail-title");
-        detailMeta = new Label();
-        detailMeta.getStyleClass().add("detail-meta");
-        detailDescription = new Label();
-        detailDescription.setWrapText(true);
-        detailDescription.getStyleClass().add("details");
+        activityBoard = new HBox(14);
+        activityBoard.setPadding(new Insets(0, 0, 6, 0));
+        ScrollPane boardScroll = new ScrollPane(activityBoard);
+        boardScroll.setFitToHeight(true);
+        boardScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        boardScroll.getStyleClass().add("scroll-pane");
 
-        startButton = new Button("Update progress");
-        startButton.getStyleClass().add("primary");
-        startButton.setOnAction(e -> updateCompletion("IN_PROGRESS"));
-        completeButton = new Button("Mark completed");
-        completeButton.getStyleClass().add("secondary");
-        completeButton.setOnAction(e -> updateCompletion("COMPLETED"));
-        publishButton = new Button("Publish");
-        publishButton.getStyleClass().add("primary");
-        publishButton.setOnAction(e -> teacherAction("publish"));
-        closeButton = new Button("Close");
-        closeButton.getStyleClass().add("secondary");
-        closeButton.setOnAction(e -> teacherAction("close"));
-        archiveButton = new Button("Archive");
-        archiveButton.getStyleClass().add("secondary");
-        archiveButton.setOnAction(e -> teacherAction("archive"));
+        StackPane viewHost = new StackPane(activityTable);
+        VBox.setVgrow(viewHost, Priority.ALWAYS);
+        Runnable applyView = () -> {
+            boolean board = boardToggle.isSelected();
+            viewHost.getChildren().setAll(board ? boardScroll : activityTable);
+            PREFS.put("activities.view", board ? "board" : "list");
+        };
+        viewGroup.selectedToggleProperty().addListener((observable, oldToggle, newToggle) -> {
+            if (newToggle == null) {
+                oldToggle.setSelected(true);
+                return;
+            }
+            applyView.run();
+        });
+        ("list".equals(PREFS.get("activities.view", "board")) ? listToggle : boardToggle).setSelected(true);
+        applyView.run();
 
-        HBox detailActions = new HBox(8, startButton, completeButton, publishButton, closeButton, archiveButton);
-        VBox detail = new VBox(8, detailTitle, detailMeta, detailDescription, detailActions);
-        detail.getStyleClass().add("detail-card");
-
-        previousPageButton = new Button("Previous");
-        previousPageButton.getStyleClass().add("secondary");
+        previousPageButton = Ui.iconButton(Ui.Icon.LEFT, "Previous page");
         previousPageButton.setOnAction(e -> loadActivities(Math.max(0, activityPage - 1)));
-        nextPageButton = new Button("Next");
-        nextPageButton.getStyleClass().add("secondary");
+        nextPageButton = Ui.iconButton(Ui.Icon.RIGHT, "Next page");
         nextPageButton.setOnAction(e -> loadActivities(activityPage + 1));
-        pageLabel = new Label("Page 1");
-        pageLabel.getStyleClass().add("details");
-        HBox pager = new HBox(10, previousPageButton, pageLabel, nextPageButton);
-        pager.setAlignment(Pos.CENTER_RIGHT);
+        pageLabel = Ui.label("Page 1", "muted");
+        HBox pager = new HBox(10, Ui.label("Tip: press Esc to close the details panel", "muted"), Ui.spacer(),
+                previousPageButton, pageLabel, nextPageButton);
+        pager.setAlignment(Pos.CENTER_LEFT);
 
-        activityStatus = new Label("Loading activities...");
-        activityStatus.getStyleClass().add("details");
+        VBox main = new VBox(14, toolbar, filters, viewHost, pager);
+        main.getStyleClass().add("page-body");
 
+        activityDrawer = buildActivityDrawer();
+        activitiesPage = new BorderPane(main);
+        activitiesPage.getStyleClass().add("page");
         updateActivityDetail(null);
-
-        VBox root = new VBox(12, filters, activityTable, detail, pager, activityStatus);
-        root.setPadding(new Insets(18));
-        VBox.setVgrow(activityTable, Priority.ALWAYS);
-        return root;
+        return activitiesPage;
     }
 
-    private VBox buildGroupsTab() {
+    private HBox buildGroupsTab() {
         projectFilter = new ComboBox<>();
         projectFilter.setPromptText("Select a project");
-        projectFilter.setPrefWidth(260);
+        projectFilter.setMaxWidth(Double.MAX_VALUE);
         projectFilter.setCellFactory(list -> new ListCell<>() {
             @Override
             protected void updateItem(ActivityResponse item, boolean empty) {
@@ -607,86 +824,96 @@ public class UniFlowDesktopApp extends Application {
         projectFilter.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> loadGroups());
 
-        groupTable = new TableView<>();
-        groupTable.setPlaceholder(new Label("No groups yet"));
-        groupTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<GroupResponse, String> groupName = new TableColumn<>("Group");
-        groupName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().name()));
-        TableColumn<GroupResponse, String> groupState = new TableColumn<>("Status");
-        groupState.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
-        TableColumn<GroupResponse, String> groupCount = new TableColumn<>("Members");
-        groupCount.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                String.valueOf(cell.getValue().memberCount())));
-        groupTable.getColumns().addAll(groupName, groupState, groupCount);
+        groupTable = new ListView<>();
+        groupTable.setPlaceholder(Ui.emptyState(Ui.Icon.USERS, "No groups yet",
+                isStudent() ? "Create a group or join one with a code." : "Groups appear once students form them."));
+        groupTable.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(GroupResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(null);
+                if (empty || item == null) {
+                    setGraphic(null);
+                    return;
+                }
+                Label name = Ui.label(item.name(), "row-title");
+                Label meta = Ui.label(item.memberCount() + (item.memberCount() == 1 ? " member" : " members"),
+                        "row-meta");
+                HBox row = new HBox(10, Ui.avatar(item.name(), 34), new VBox(2, name, meta), Ui.spacer(),
+                        Ui.pill(item.status()));
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.getStyleClass().add("row");
+                setGraphic(row);
+            }
+        });
         groupTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
                         loadGroupDetail(newValue);
                     }
                 });
+        VBox.setVgrow(groupTable, Priority.ALWAYS);
 
-        Button create = new Button("Create group");
-        create.getStyleClass().add("primary");
+        Button create = Ui.button("New group", Ui.Icon.PLUS, "primary");
         create.setOnAction(e -> createGroup());
-        Button join = new Button("Join by code");
-        join.getStyleClass().add("secondary");
+        Button join = Ui.button("Join", Ui.Icon.LINK, "secondary");
         join.setOnAction(e -> joinGroup());
-        Button activate = new Button("Activate");
-        activate.getStyleClass().add("secondary");
+        Button activate = Ui.button("Activate", Ui.Icon.CHECK, "secondary");
         activate.setOnAction(e -> activateGroup());
-        Button refresh = new Button("Refresh");
-        refresh.getStyleClass().add("secondary");
-        refresh.setOnAction(e -> {
-            loadGroups();
-            if (selectedGroupId != null) {
-                loadGroupDetailById(selectedGroupId);
-            }
-        });
         join.setVisible(isStudent());
         join.setManaged(isStudent());
         activate.setVisible(!isStudent());
         activate.setManaged(!isStudent());
-        HBox actions = new HBox(8, create, join, activate, refresh);
+        FlowPane actions = new FlowPane(8, 8, create, join, activate);
 
-        groupStatus = new Label("Select a project");
-        groupStatus.getStyleClass().add("details");
-        groupProgressLabel = metricValue();
-        groupMembersLabel = metricValue();
-        HBox metrics = new HBox(14,
-                metricCard("Weighted progress", groupProgressLabel),
-                metricCard("Members", groupMembersLabel));
+        groupStatus = Ui.label("Select a project", "muted");
+        VBox left = new VBox(12, Ui.label("Project", "form-label"), projectFilter, actions,
+                Ui.label("Groups", "form-label"), groupTable, groupStatus);
+        left.getStyleClass().add("surface");
+        left.setPrefWidth(300);
+        left.setMinWidth(280);
 
-        groupTaskTable = new TableView<>();
-        groupTaskTable.setPlaceholder(new Label("No tasks yet"));
-        groupTaskTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<TaskResponse, String> taskTitle = new TableColumn<>("Task");
-        taskTitle.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
-        TableColumn<TaskResponse, String> taskState = new TableColumn<>("Status");
-        taskState.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
-        TableColumn<TaskResponse, String> taskProgress = new TableColumn<>("Progress");
-        taskProgress.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                cell.getValue().progressPercent() + "%"));
-        TableColumn<TaskResponse, String> taskWeight = new TableColumn<>("Weight");
-        taskWeight.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatHours(cell.getValue().weight())));
-        groupTaskTable.getColumns().addAll(taskTitle, taskState, taskProgress, taskWeight);
-        groupTaskTable.setPrefHeight(240);
+        // Right: selected group header + task board
+        groupTitle = Ui.label("Select a group", "card-title");
+        groupProgressLabel = Ui.label("—", "stat-value");
+        groupMembersLabel = Ui.label("—", "stat-value");
+        groupProgressBar = new ProgressBar(0);
+        groupProgressBar.getStyleClass().addAll("slim-progress", "big-progress");
+        groupProgressBar.setMaxWidth(Double.MAX_VALUE);
+        groupAvatar = new StackPane();
 
-        Button addTask = new Button("Add task");
-        addTask.getStyleClass().add("primary");
+        VBox progressBox = new VBox(6, Ui.label("Weighted progress", "stat-label"), groupProgressLabel,
+                groupProgressBar);
+        HBox.setHgrow(progressBox, Priority.ALWAYS);
+        VBox membersBox = new VBox(6, Ui.label("Members", "stat-label"), groupMembersLabel);
+        membersBox.setMinWidth(110);
+        HBox headerStats = new HBox(24, progressBox, membersBox);
+        HBox headerTop = new HBox(12, groupAvatar, new VBox(2, groupTitle,
+                Ui.label("Click a card to select it · double-click to update its progress", "muted")));
+        headerTop.setAlignment(Pos.CENTER_LEFT);
+        VBox header = new VBox(16, headerTop, headerStats);
+        header.getStyleClass().add("surface");
+
+        Button addTask = Ui.button("Add task", Ui.Icon.PLUS, "primary");
         addTask.setOnAction(e -> addTask());
-        Button updateTask = new Button("Update selected task");
-        updateTask.getStyleClass().add("secondary");
+        Button updateTask = Ui.button("Update selected", Ui.Icon.TIMER, "secondary");
         updateTask.setOnAction(e -> updateSelectedTask());
-        HBox taskActions = new HBox(8, addTask, updateTask);
+        HBox boardHeader = new HBox(10, Ui.label("Task board", "card-title"), Ui.spacer(), updateTask, addTask);
+        boardHeader.setAlignment(Pos.CENTER_LEFT);
 
-        Label taskBoardLabel = new Label("Task board");
-        taskBoardLabel.getStyleClass().add("section-title");
-        VBox root = new VBox(12, projectFilter, actions, groupTable, metrics,
-                taskBoardLabel, taskActions, groupTaskTable, groupStatus);
-        root.setPadding(new Insets(18));
-        VBox.setVgrow(groupTable, Priority.ALWAYS);
-        VBox.setVgrow(groupTaskTable, Priority.ALWAYS);
+        taskBoard = new HBox(12);
+        ScrollPane boardScroll = new ScrollPane(taskBoard);
+        boardScroll.setFitToHeight(true);
+        boardScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        boardScroll.getStyleClass().add("scroll-pane");
+        VBox.setVgrow(boardScroll, Priority.ALWAYS);
+        renderTaskBoard(List.of());
+
+        VBox right = new VBox(14, header, boardHeader, boardScroll);
+        HBox.setHgrow(right, Priority.ALWAYS);
+
+        HBox root = new HBox(16, left, right);
+        root.getStyleClass().addAll("page", "page-body");
         return root;
     }
 
@@ -734,13 +961,19 @@ public class UniFlowDesktopApp extends Application {
                 new TypeReference<List<GroupResponse>>() {
                 },
                 groups -> {
+                    UUID previous = selectedGroupId;
                     groupTable.setItems(FXCollections.observableArrayList(groups));
-                    groupStatus.setText(groups.size() + " groups");
+                    groupStatus.setText(groups.size() + (groups.size() == 1 ? " group" : " groups"));
                     if (groups.isEmpty()) {
                         selectedGroupId = null;
-                        groupTaskTable.setItems(FXCollections.observableArrayList());
+                        groupTitle.setText("No group selected");
+                        groupAvatar.getChildren().clear();
+                        renderTaskBoard(List.of());
                     } else {
-                        groupTable.getSelectionModel().selectFirst();
+                        GroupResponse keep = groups.stream()
+                                .filter(group -> group.id().equals(previous))
+                                .findFirst().orElse(groups.get(0));
+                        groupTable.getSelectionModel().select(keep);
                     }
                 },
                 error -> groupStatus.setText("Could not load groups"));
@@ -748,6 +981,8 @@ public class UniFlowDesktopApp extends Application {
 
     private void loadGroupDetail(GroupResponse group) {
         selectedGroupId = group.id();
+        groupTitle.setText(group.name());
+        groupAvatar.getChildren().setAll(Ui.avatar(group.name(), 44));
         loadGroupDetailById(group.id());
     }
 
@@ -758,7 +993,9 @@ public class UniFlowDesktopApp extends Application {
                 },
                 progress -> {
                     if (requestId == groupRequestSeq.get()) {
-                        groupProgressLabel.setText(formatNumber(progress.studentProgress()));
+                        double fraction = fraction(progress.studentProgress());
+                        groupProgressLabel.setText(Math.round(fraction * 100) + "%");
+                        groupProgressBar.setProgress(fraction);
                     }
                 },
                 this::showError);
@@ -778,7 +1015,7 @@ public class UniFlowDesktopApp extends Application {
                 },
                 tasks -> {
                     if (requestId == groupRequestSeq.get()) {
-                        groupTaskTable.setItems(FXCollections.observableArrayList(tasks));
+                        renderTaskBoard(tasks);
                     }
                 },
                 this::showError);
@@ -849,29 +1086,56 @@ public class UniFlowDesktopApp extends Application {
             showError("Select a group first.");
             return;
         }
-        TextInputDialog titleDialog = new TextInputDialog("Backend");
-        titleDialog.setTitle("New task");
-        titleDialog.setHeaderText("Task title");
-        Optional<String> title = titleDialog.showAndWait();
-        if (title.isEmpty() || title.get().isBlank()) {
+        TextField title = new TextField();
+        title.setPromptText("e.g. Backend API");
+        TextArea description = new TextArea();
+        description.setPromptText("What needs to be done? (optional)");
+        description.setPrefRowCount(3);
+        description.setWrapText(true);
+        TextField weight = new TextField("25");
+        DatePicker due = new DatePicker();
+        due.setPromptText("Optional");
+
+        GridPane form = new GridPane();
+        ColumnConstraints labelColumn = new ColumnConstraints(90);
+        ColumnConstraints fieldColumn = new ColumnConstraints();
+        fieldColumn.setHgrow(Priority.ALWAYS);
+        form.getColumnConstraints().addAll(labelColumn, fieldColumn);
+        form.setHgap(12);
+        form.setVgap(10);
+        form.addRow(0, Ui.label("Title", "form-label"), title);
+        form.addRow(1, Ui.label("Description", "form-label"), description);
+        form.addRow(2, Ui.label("Weight", "form-label"), new VBox(4, weight,
+                Ui.label("All task weights in a group must sum to 100.", "muted")));
+        form.addRow(3, Ui.label("Due date", "form-label"), due);
+        GridPane.setHgrow(title, Priority.ALWAYS);
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("New task");
+        dialog.setHeaderText("Add a task to " + group.name());
+        dialog.getDialogPane().setContent(form);
+        dialog.getDialogPane().setPrefWidth(480);
+        ButtonType create = new ButtonType("Add task", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.CANCEL, create);
+        Node createButton = dialog.getDialogPane().lookupButton(create);
+        createButton.disableProperty().bind(title.textProperty().isEmpty());
+        Platform.runLater(title::requestFocus);
+        if (dialog.showAndWait().filter(create::equals).isEmpty()) {
             return;
         }
-        TextInputDialog weightDialog = new TextInputDialog("25");
-        weightDialog.setTitle("New task");
-        weightDialog.setHeaderText("Weight (all tasks must sum to 100)");
-        Optional<String> weight = weightDialog.showAndWait();
-        if (weight.isEmpty()) {
-            return;
-        }
+
         BigDecimal parsedWeight;
         try {
-            parsedWeight = new BigDecimal(weight.get().trim());
+            parsedWeight = new BigDecimal(weight.getText().trim());
         } catch (NumberFormatException exception) {
             showError("Enter a valid numeric weight.");
             return;
         }
-        TaskRequest request = taskRequest(title.get().trim(), parsedWeight,
-                "PENDING", 0, null, null);
+        Instant dueAt = due.getValue() == null ? null
+                : due.getValue().atTime(23, 59).toInstant(ZoneOffset.UTC);
+        String text = description.getText() == null || description.getText().isBlank()
+                ? null : description.getText().trim();
+        TaskRequest request = taskRequest(title.getText().trim(), parsedWeight, "PENDING", 0, text, dueAt);
         sendAsync(() -> authRequest("/api/v1/groups/" + group.id() + "/tasks")
                         .POST(jsonBody(request)).build(),
                 new TypeReference<TaskResponse>() {
@@ -879,47 +1143,80 @@ public class UniFlowDesktopApp extends Application {
                 task -> {
                     loadGroupDetailById(group.id());
                     groupStatus.setText("Task added");
+                    toast("Task “" + task.title() + "” added", false);
                 },
                 this::showError);
     }
 
     private void updateSelectedTask() {
-        TaskResponse task = groupTaskTable.getSelectionModel().getSelectedItem();
+        TaskResponse task = selectedTask;
         if (task == null) {
-            showError("Select a task first.");
+            showError("Select a task on the board first.");
             return;
         }
-        TextInputDialog statusDialog = new TextInputDialog(task.status());
-        statusDialog.setTitle("Update task");
-        statusDialog.setHeaderText("Status (PENDING, IN_PROGRESS, COMPLETED, SUBMITTED, APPROVED)");
-        Optional<String> status = statusDialog.showAndWait();
-        if (status.isEmpty()) {
+        ComboBox<String> status = new ComboBox<>(FXCollections.observableArrayList(
+                "PENDING", "IN_PROGRESS", "COMPLETED", "SUBMITTED", "APPROVED"));
+        status.setValue(task.status());
+        status.setMaxWidth(Double.MAX_VALUE);
+        status.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : Ui.humanize(item));
+            }
+        });
+        status.setButtonCell(status.getCellFactory().call(null));
+        Slider progress = new Slider(0, 100, task.progressPercent());
+        progress.setMajorTickUnit(25);
+        progress.setBlockIncrement(5);
+        progress.setSnapToTicks(false);
+        Label value = Ui.label(task.progressPercent() + "%", "strong");
+        progress.valueProperty().addListener((observable, oldValue, newValue) ->
+                value.setText(Math.round(newValue.doubleValue()) + "%"));
+        status.valueProperty().addListener((observable, oldValue, newValue) -> {
+            if ("COMPLETED".equals(newValue) || "APPROVED".equals(newValue)) {
+                progress.setValue(100);
+            }
+        });
+        HBox progressRow = new HBox(10, progress, value);
+        progressRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(progress, Priority.ALWAYS);
+
+        GridPane form = new GridPane();
+        ColumnConstraints labelColumn = new ColumnConstraints(90);
+        ColumnConstraints fieldColumn = new ColumnConstraints();
+        fieldColumn.setHgrow(Priority.ALWAYS);
+        form.getColumnConstraints().addAll(labelColumn, fieldColumn);
+        form.setHgap(12);
+        form.setVgap(12);
+        form.addRow(0, Ui.label("Status", "form-label"), status);
+        form.addRow(1, Ui.label("Progress", "form-label"), progressRow);
+        GridPane.setHgrow(status, Priority.ALWAYS);
+        GridPane.setHgrow(progressRow, Priority.ALWAYS);
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Update task");
+        dialog.setHeaderText(task.title());
+        dialog.getDialogPane().setContent(form);
+        dialog.getDialogPane().setPrefWidth(420);
+        ButtonType save = new ButtonType("Save", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.CANCEL, save);
+        if (dialog.showAndWait().filter(save::equals).isEmpty()) {
             return;
         }
-        TextInputDialog progressDialog = new TextInputDialog(String.valueOf(task.progressPercent()));
-        progressDialog.setTitle("Update task");
-        progressDialog.setHeaderText("Progress percent");
-        Optional<String> progress = progressDialog.showAndWait();
-        if (progress.isEmpty()) {
-            return;
-        }
-        int parsedProgress;
-        try {
-            parsedProgress = Integer.parseInt(progress.get().trim());
-        } catch (NumberFormatException exception) {
-            showError("Enter a valid progress percentage.");
-            return;
-        }
+
         TaskProgressRequest request = new TaskProgressRequest(
-                status.get().trim().toUpperCase(), parsedProgress, task.version());
+                status.getValue(), (int) Math.round(progress.getValue()), task.version());
         sendAsync(() -> authRequest("/api/v1/tasks/" + task.id() + "/progress")
                         .method("PATCH", jsonBody(request)).build(),
                 new TypeReference<TaskResponse>() {
                 },
                 updated -> {
+                    selectedTask = updated;
                     if (selectedGroupId != null) {
                         loadGroupDetailById(selectedGroupId);
                     }
+                    toast("Task updated", false);
                 },
                 this::showError);
     }
@@ -931,27 +1228,12 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private VBox buildTeacherTab() {
-        teacherProjectFilter = new ComboBox<>();
-        teacherProjectFilter.setPromptText("Select a project");
-        teacherProjectFilter.setPrefWidth(260);
-        teacherProjectFilter.setCellFactory(list -> new ListCell<>() {
-            @Override
-            protected void updateItem(ActivityResponse item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? "" : item.title());
-            }
-        });
-        teacherProjectFilter.setButtonCell(new ListCell<>() {
-            @Override
-            protected void updateItem(ActivityResponse item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? "" : item.title());
-            }
-        });
+        teacherProjectFilter = projectCombo();
         teacherProjectFilter.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
-                        submissionDetailBox.getChildren().clear();
+                        submissionDetailBox.getChildren().setAll(
+                                Ui.label("Select a submission in the review queue.", "muted"));
                         updateReviewButtons(null);
                         loadTeacherOverview(newValue.id());
                         loadReviewQueue(newValue.id());
@@ -959,32 +1241,27 @@ public class UniFlowDesktopApp extends Application {
                 });
 
         teacherGroupTable = new TableView<>();
-        teacherGroupTable.setPlaceholder(new Label("No groups yet"));
-        teacherGroupTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<GroupOverviewResponse, String> groupName = new TableColumn<>("Group");
-        groupName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().name()));
-        TableColumn<GroupOverviewResponse, String> progress = new TableColumn<>("Progress");
-        progress.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatNumber(cell.getValue().studentProgress())));
-        TableColumn<GroupOverviewResponse, String> risk = new TableColumn<>("At risk");
-        risk.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().atRisk() ? "YES" : "no"));
-        teacherGroupTable.getColumns().addAll(groupName, progress, risk);
-        teacherGroupTable.setPrefHeight(200);
+        teacherGroupTable.setPlaceholder(Ui.emptyState(Ui.Icon.USERS, "No groups yet",
+                "Groups appear here once students form them."));
+        teacherGroupTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        teacherGroupTable.getColumns().add(column("Group", GroupOverviewResponse::name));
+        teacherGroupTable.getColumns().add(progressColumn("Progress",
+                group -> fraction(group.studentProgress())));
+        teacherGroupTable.getColumns().add(column("Overdue", group -> String.valueOf(group.overdueTasks())));
+        teacherGroupTable.getColumns().add(pillColumn("Risk", group -> group.atRisk() ? "AT_RISK" : "OK"));
+        teacherGroupTable.setPrefHeight(260);
 
         reviewQueueTable = new TableView<>();
-        reviewQueueTable.setPlaceholder(new Label("No submissions yet"));
-        reviewQueueTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<SubmissionQueueItem, String> queueGroup = new TableColumn<>("Group");
-        queueGroup.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().groupName()));
-        TableColumn<SubmissionQueueItem, String> queueTask = new TableColumn<>("Task");
-        queueTask.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().taskTitle()));
-        TableColumn<SubmissionQueueItem, String> queueStatus = new TableColumn<>("Status");
-        queueStatus.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
-        TableColumn<SubmissionQueueItem, String> queueVersion = new TableColumn<>("Version");
-        queueVersion.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                String.valueOf(cell.getValue().versionNo())));
-        reviewQueueTable.getColumns().addAll(queueGroup, queueTask, queueStatus, queueVersion);
-        reviewQueueTable.setPrefHeight(200);
+        reviewQueueTable.setPlaceholder(Ui.emptyState(Ui.Icon.CHECK_CIRCLE, "Review queue is empty",
+                "New submissions will show up here."));
+        reviewQueueTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        reviewQueueTable.getColumns().add(column("Group", SubmissionQueueItem::groupName));
+        reviewQueueTable.getColumns().add(column("Task", SubmissionQueueItem::taskTitle));
+        reviewQueueTable.getColumns().add(pillColumn("Status", SubmissionQueueItem::status));
+        reviewQueueTable.getColumns().add(column("Version", item -> "v" + item.versionNo()));
+        reviewQueueTable.getColumns().add(column("Submitted", item -> item.submittedAt() == null ? "—"
+                : Ui.relative(item.submittedAt())));
+        reviewQueueTable.setPrefHeight(260);
         reviewQueueTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -992,56 +1269,56 @@ public class UniFlowDesktopApp extends Application {
                     }
                 });
 
-        approveButton = new Button("Approve");
-        approveButton.getStyleClass().add("primary");
+        approveButton = Ui.button("Approve", Ui.Icon.CHECK, "primary");
         approveButton.setOnAction(e -> reviewSelected("APPROVE"));
-        requestChangesButton = new Button("Request changes");
-        requestChangesButton.getStyleClass().add("secondary");
+        requestChangesButton = Ui.button("Request changes", Ui.Icon.MESSAGE, "danger");
         requestChangesButton.setOnAction(e -> reviewSelected("REQUEST_CHANGES"));
-        underReviewButton = new Button("Mark under review");
-        underReviewButton.getStyleClass().add("secondary");
+        underReviewButton = Ui.button("Mark under review", Ui.Icon.CLOCK, "secondary");
         underReviewButton.setOnAction(e -> reviewSelected("UNDER_REVIEW"));
-        HBox actions = new HBox(8, approveButton, requestChangesButton, underReviewButton);
+        HBox actions = new HBox(8, underReviewButton, requestChangesButton, approveButton);
 
-        submissionDetailBox = new VBox(6);
-        submissionDetailBox.getStyleClass().add("detail-card");
-        teacherSummary = new Label("Select a project");
-        teacherSummary.getStyleClass().add("details");
+        submissionDetailBox = new VBox(8);
+        teacherSummary = Ui.label("Select a project", "muted");
 
-        Label groupsLabel = new Label("Class overview");
-        groupsLabel.getStyleClass().add("section-title");
-        Label queueLabel = new Label("Review queue");
-        queueLabel.getStyleClass().add("section-title");
-        VBox content = new VBox(12, teacherProjectFilter, groupsLabel, teacherGroupTable,
-                queueLabel, reviewQueueTable, actions, submissionDetailBox, teacherSummary);
-        content.setPadding(new Insets(18));
-        VBox.setVgrow(reviewQueueTable, Priority.ALWAYS);
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("scroll-pane");
-        VBox root = new VBox(scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
+        teacherGroupsValue = Ui.label("—", "stat-value");
+        teacherRiskValue = Ui.label("—", "stat-value");
+        teacherInactiveValue = Ui.label("—", "stat-value");
+        teacherQueueValue = Ui.label("—", "stat-value");
+        HBox stats = new HBox(14,
+                statCard("Groups", teacherGroupsValue, Ui.label("in this project", "stat-hint"), Ui.Icon.USERS, "violet"),
+                statCard("At risk", teacherRiskValue, Ui.label("need attention", "stat-hint"), Ui.Icon.ALERT, "rose"),
+                statCard("Inactive students", teacherInactiveValue, Ui.label("no recent activity", "stat-hint"),
+                        Ui.Icon.USER, "amber"),
+                statCard("To review", teacherQueueValue, Ui.label("submissions waiting", "stat-hint"),
+                        Ui.Icon.REVIEW, "blue"));
+
+        HBox toolbar = new HBox(12, Ui.label("Project", "form-label"), teacherProjectFilter, Ui.spacer(), teacherSummary);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+
+        VBox overviewCard = Ui.card("Class overview");
+        overviewCard.getChildren().add(teacherGroupTable);
+        VBox queueCard = Ui.card("Review queue");
+        queueCard.getChildren().add(reviewQueueTable);
+        HBox.setHgrow(overviewCard, Priority.ALWAYS);
+        HBox.setHgrow(queueCard, Priority.ALWAYS);
+        overviewCard.setPrefWidth(420);
+        queueCard.setPrefWidth(520);
+        HBox tables = new HBox(14, overviewCard, queueCard);
+
+        VBox submissionCard = Ui.card("Selected submission", actions);
+        submissionCard.getChildren().add(submissionDetailBox);
+        submissionDetailBox.getChildren().add(Ui.label("Select a submission in the review queue.", "muted"));
+
+        VBox content = new VBox(16, toolbar, stats, tables, submissionCard);
+        content.getStyleClass().add("page-body");
+        VBox root = new VBox(scrollPage(content));
+        VBox.setVgrow(root.getChildren().get(0), Priority.ALWAYS);
+        root.getStyleClass().add("page");
         return root;
     }
 
     private VBox buildIntelligenceTab() {
-        intelligenceProjectFilter = new ComboBox<>();
-        intelligenceProjectFilter.setPromptText("Select a project");
-        intelligenceProjectFilter.setPrefWidth(260);
-        intelligenceProjectFilter.setCellFactory(list -> new ListCell<>() {
-            @Override
-            protected void updateItem(ActivityResponse item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? "" : item.title());
-            }
-        });
-        intelligenceProjectFilter.setButtonCell(new ListCell<>() {
-            @Override
-            protected void updateItem(ActivityResponse item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? "" : item.title());
-            }
-        });
+        intelligenceProjectFilter = projectCombo();
         intelligenceProjectFilter.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -1050,10 +1327,9 @@ public class UniFlowDesktopApp extends Application {
                 });
 
         heatmapTable = new TableView<>();
-        heatmapTable.setPlaceholder(new Label("No groups yet"));
-        heatmapTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<HeatmapRowResponse, String> groupName = new TableColumn<>("Group");
-        groupName.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().groupName()));
+        heatmapTable.setPlaceholder(Ui.emptyState(Ui.Icon.PULSE, "No groups yet", "Select a project with groups."));
+        heatmapTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        TableColumn<HeatmapRowResponse, String> groupName = column("Group", HeatmapRowResponse::groupName);
         TableColumn<HeatmapRowResponse, String> health = new TableColumn<>("Health");
         health.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().healthSeverity()));
         health.setCellFactory(column -> new TableCell<>() {
@@ -1071,10 +1347,9 @@ public class UniFlowDesktopApp extends Application {
                 }
             }
         });
-        TableColumn<HeatmapRowResponse, String> risk = new TableColumn<>("Risk");
-        risk.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().riskStatus()));
-        heatmapTable.getColumns().addAll(groupName, health, risk);
-        heatmapTable.setPrefHeight(220);
+        TableColumn<HeatmapRowResponse, String> risk = pillColumn("Risk", HeatmapRowResponse::riskStatus);
+        heatmapTable.getColumns().addAll(List.of(groupName, health, risk));
+        heatmapTable.setPrefHeight(240);
         heatmapTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -1083,48 +1358,43 @@ public class UniFlowDesktopApp extends Application {
                 });
 
         contributionTable = new TableView<>();
-        contributionTable.setPlaceholder(new Label("Select a group"));
-        contributionTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<MemberContributionResponse, String> member = new TableColumn<>("Member");
-        member.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().label()));
-        TableColumn<MemberContributionResponse, String> contribution = new TableColumn<>("Contribution");
-        contribution.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatNumber(cell.getValue().contribution())));
-        TableColumn<MemberContributionResponse, String> effort = new TableColumn<>("Effort");
-        effort.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatNumber(cell.getValue().acceptedEffortShare())));
-        TableColumn<MemberContributionResponse, String> deliverables = new TableColumn<>("Deliverables");
-        deliverables.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatNumber(cell.getValue().deliverablesShare())));
-        TableColumn<MemberContributionResponse, String> peer = new TableColumn<>("Peer");
-        peer.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatNumber(cell.getValue().peerReviewShare())));
-        TableColumn<MemberContributionResponse, String> teacher = new TableColumn<>("Teacher");
-        teacher.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatNumber(cell.getValue().teacherEvaluationShare())));
-        contributionTable.getColumns().addAll(member, contribution, effort, deliverables, peer, teacher);
-        contributionTable.setPrefHeight(180);
+        contributionTable.setPlaceholder(Ui.emptyState(Ui.Icon.USERS, "Select a group",
+                "Pick a row in the heatmap to see member contribution."));
+        contributionTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        contributionTable.getColumns().add(column("Member", MemberContributionResponse::label));
+        contributionTable.getColumns().add(progressColumn("Contribution",
+                member -> fraction(member.contribution())));
+        contributionTable.getColumns().add(column("Effort", member -> formatNumber(member.acceptedEffortShare())));
+        contributionTable.getColumns().add(column("Deliverables", member -> formatNumber(member.deliverablesShare())));
+        contributionTable.getColumns().add(column("Peer", member -> formatNumber(member.peerReviewShare())));
+        contributionTable.getColumns().add(column("Teacher", member -> formatNumber(member.teacherEvaluationShare())));
+        contributionTable.setPrefHeight(230);
 
-        intelligenceDetailBox = new VBox(6);
-        intelligenceDetailBox.getStyleClass().add("detail-card");
-        intelligenceSummary = new Label("Select a project");
-        intelligenceSummary.getStyleClass().add("details");
+        intelligenceDetailBox = new VBox(10);
+        intelligenceDetailBox.getChildren().add(Ui.label("Select a group in the heatmap.", "muted"));
+        intelligenceSummary = Ui.label("Select a project", "muted");
 
-        Label heatmapLabel = new Label("Class heatmap");
-        heatmapLabel.getStyleClass().add("section-title");
-        Label contributionLabel = new Label("Verified contribution");
-        contributionLabel.getStyleClass().add("section-title");
-        Label explanationLabel = new Label("Health and risk explanation");
-        explanationLabel.getStyleClass().add("section-title");
-        VBox content = new VBox(12, intelligenceProjectFilter, heatmapLabel, heatmapTable,
-                contributionLabel, contributionTable, explanationLabel, intelligenceDetailBox, intelligenceSummary);
-        content.setPadding(new Insets(18));
-        VBox.setVgrow(heatmapTable, Priority.ALWAYS);
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("scroll-pane");
-        VBox root = new VBox(scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
+        HBox toolbar = new HBox(12, Ui.label("Project", "form-label"), intelligenceProjectFilter, Ui.spacer(),
+                intelligenceSummary);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+
+        VBox heatmapCard = Ui.card("Class heatmap");
+        heatmapCard.getChildren().add(heatmapTable);
+        VBox contributionCard = Ui.card("Verified contribution");
+        contributionCard.getChildren().add(contributionTable);
+        VBox explanationCard = Ui.card("Health and risk");
+        explanationCard.getChildren().add(intelligenceDetailBox);
+        HBox.setHgrow(contributionCard, Priority.ALWAYS);
+        contributionCard.setPrefWidth(560);
+        explanationCard.setPrefWidth(360);
+        explanationCard.setMinWidth(300);
+        HBox lower = new HBox(14, contributionCard, explanationCard);
+
+        VBox content = new VBox(16, toolbar, heatmapCard, lower);
+        content.getStyleClass().add("page-body");
+        VBox root = new VBox(scrollPage(content));
+        VBox.setVgrow(root.getChildren().get(0), Priority.ALWAYS);
+        root.getStyleClass().add("page");
         return root;
     }
 
@@ -1141,7 +1411,7 @@ public class UniFlowDesktopApp extends Application {
                     updateHeatmapColumns(heatmap.milestones());
                     heatmapTable.setItems(FXCollections.observableArrayList(heatmap.groups()));
                     contributionTable.setItems(FXCollections.<MemberContributionResponse>observableArrayList());
-                    intelligenceDetailBox.getChildren().clear();
+                    intelligenceDetailBox.getChildren().setAll(Ui.label("Select a group in the heatmap.", "muted"));
                     intelligenceSummary.setText(heatmap.groups().size() + " groups · "
                             + heatmap.milestones().size() + " milestones");
                 },
@@ -1165,7 +1435,22 @@ public class UniFlowDesktopApp extends Application {
                     return new ReadOnlyStringWrapper("—");
                 }
                 var heatCell = cells.get(index);
-                return new ReadOnlyStringWrapper(heatCell.status() + " " + formatNumber(heatCell.progress()));
+                return new ReadOnlyStringWrapper(heatCell.status() + "|" + Math.round(fraction(heatCell.progress()) * 100));
+            });
+            column.setCellFactory(col -> new TableCell<>() {
+                @Override
+                protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    setText(null);
+                    if (empty || item == null || !item.contains("|")) {
+                        setGraphic(empty ? null : Ui.label("—", "muted"));
+                        return;
+                    }
+                    String[] parts = item.split("\\|", 2);
+                    HBox box = new HBox(6, Ui.pill(parts[0]), Ui.label(parts[1] + "%", "progress-value"));
+                    box.setAlignment(Pos.CENTER_LEFT);
+                    setGraphic(box);
+                }
             });
             heatmapTable.getColumns().add(column);
         }
@@ -1173,7 +1458,7 @@ public class UniFlowDesktopApp extends Application {
 
     private void loadGroupIntelligence(UUID groupId) {
         long requestId = intelligenceRequestSeq.incrementAndGet();
-        intelligenceDetailBox.getChildren().clear();
+        intelligenceDetailBox.getChildren().setAll(Ui.label("Loading...", "muted"));
         sendAsync(() -> authRequest("/api/v1/groups/" + groupId + "/intelligence").GET().build(),
                 new TypeReference<GroupIntelligenceResponse>() {
                 },
@@ -1181,33 +1466,42 @@ public class UniFlowDesktopApp extends Application {
                     if (requestId != intelligenceRequestSeq.get()) {
                         return;
                     }
+                    intelligenceDetailBox.getChildren().clear();
                     contributionTable.setItems(FXCollections.observableArrayList(
                             intelligence.contribution().members()));
-                    Label risk = new Label("Risk: " + intelligence.risk().status()
-                            + " · " + intelligence.risk().daysLate() + " days late");
-                    risk.getStyleClass().add(intelligence.risk().status().equals("BEHIND")
-                            ? "metric-alert" : "metric-value");
-                    Label riskDetail = new Label(intelligence.risk().explanation());
+
+                    HBox riskHeader = new HBox(8, Ui.label("Risk", "strong"), Ui.pill(intelligence.risk().status()),
+                            Ui.spacer(), Ui.label(intelligence.risk().daysLate() + " days late", "muted"));
+                    riskHeader.setAlignment(Pos.CENTER_LEFT);
+                    Label riskDetail = Ui.label(intelligence.risk().explanation(), "text-2");
                     riskDetail.setWrapText(true);
-                    Label health = new Label("Health: " + intelligence.health().severity());
-                    health.getStyleClass().add("section-title");
-                    Label healthDetail = new Label(intelligence.health().explanation());
+                    VBox riskBox = new VBox(6, riskHeader, riskDetail);
+                    riskBox.getStyleClass().add("description-box");
+
+                    HBox healthHeader = new HBox(8, Ui.label("Health", "strong"),
+                            Ui.pill(intelligence.health().severity()));
+                    healthHeader.setAlignment(Pos.CENTER_LEFT);
+                    Label healthDetail = Ui.label(intelligence.health().explanation(), "text-2");
                     healthDetail.setWrapText(true);
-                    intelligenceDetailBox.getChildren().addAll(risk, riskDetail, health, healthDetail);
+                    VBox healthBox = new VBox(6, healthHeader, healthDetail);
+                    healthBox.getStyleClass().add("description-box");
                     for (var flag : intelligence.health().flags()) {
-                        Label line = new Label(flag.code() + " — " + flag.detail());
+                        Label line = Ui.label(flag.detail(), "text-2");
                         line.setWrapText(true);
-                        intelligenceDetailBox.getChildren().add(line);
+                        HBox flagRow = new HBox(8, Ui.pill(flag.code(), "amber"), line);
+                        flagRow.setAlignment(Pos.TOP_LEFT);
+                        healthBox.getChildren().add(flagRow);
                     }
-                    intelligenceSummary.setText("Contribution weights: effort "
+                    intelligenceDetailBox.getChildren().addAll(riskBox, healthBox);
+                    intelligenceSummary.setText("Weights · effort "
                             + formatNumber(intelligence.contribution().weights().acceptedEffort())
-                            + ", deliverables " + formatNumber(intelligence.contribution().weights().deliverables())
-                            + ", peer " + formatNumber(intelligence.contribution().weights().peerReview())
-                            + ", teacher " + formatNumber(intelligence.contribution().weights().teacherEvaluation()));
+                            + " · deliverables " + formatNumber(intelligence.contribution().weights().deliverables())
+                            + " · peer " + formatNumber(intelligence.contribution().weights().peerReview())
+                            + " · teacher " + formatNumber(intelligence.contribution().weights().teacherEvaluation()));
                 },
                 error -> {
                     if (requestId == intelligenceRequestSeq.get()) {
-                        intelligenceSummary.setText("Could not load group intelligence: " + error);
+                        intelligenceDetailBox.getChildren().setAll(Ui.label("Could not load: " + error, "muted"));
                     }
                 });
     }
@@ -1225,8 +1519,10 @@ public class UniFlowDesktopApp extends Application {
                     teacherGroupTable.setItems(FXCollections.observableArrayList(overview.groups()));
                     long atRisk = overview.atRisk().size();
                     long inactive = overview.inactiveStudents().size();
-                    teacherSummary.setText(overview.groups().size() + " groups · " + atRisk
-                            + " at risk · " + inactive + " inactive students");
+                    teacherGroupsValue.setText(String.valueOf(overview.groups().size()));
+                    teacherRiskValue.setText(String.valueOf(atRisk));
+                    teacherInactiveValue.setText(String.valueOf(inactive));
+                    teacherSummary.setText("Updated " + TIME_FORMAT.format(java.time.LocalTime.now()));
                 },
                 error -> {
                     if (requestId == overviewRequestSeq.get()) {
@@ -1245,6 +1541,9 @@ public class UniFlowDesktopApp extends Application {
                         return;
                     }
                     reviewQueueTable.setItems(FXCollections.observableArrayList(queue));
+                    long waiting = queue.stream().filter(item -> List.of("SUBMITTED", "RESUBMITTED", "UNDER_REVIEW")
+                            .contains(item.status())).count();
+                    teacherQueueValue.setText(String.valueOf(waiting));
                     updateReviewButtons(null);
                 },
                 error -> {
@@ -1257,6 +1556,18 @@ public class UniFlowDesktopApp extends Application {
     private void loadSubmissionDetail(UUID submissionId) {
         long requestId = submissionRequestSeq.incrementAndGet();
         submissionDetailBox.getChildren().clear();
+        SubmissionQueueItem selected = reviewQueueTable.getSelectionModel().getSelectedItem();
+        if (selected != null) {
+            HBox summary = new HBox(10, Ui.avatar(selected.groupName(), 34),
+                    new VBox(2, Ui.label(selected.taskTitle(), "row-title"),
+                            Ui.label(selected.groupName() + " · version " + selected.versionNo(), "row-meta")),
+                    Ui.spacer(), Ui.pill(selected.status()));
+            summary.setAlignment(Pos.CENTER_LEFT);
+            submissionDetailBox.getChildren().add(summary);
+        }
+        FlowPane files = new FlowPane(8, 8);
+        VBox feedback = new VBox(8);
+        submissionDetailBox.getChildren().addAll(files, feedback);
         sendAsync(() -> authRequest("/api/v1/submissions/" + submissionId + "/versions").GET().build(),
                 new TypeReference<List<SubmissionVersionResponse>>() {
                 },
@@ -1265,12 +1576,11 @@ public class UniFlowDesktopApp extends Application {
                         return;
                     }
                     for (SubmissionVersionResponse version : versions) {
-                        Button download = new Button("v" + version.versionNo() + " — " + version.fileName()
-                                + " (" + version.sizeBytes() + " bytes)");
-                        download.getStyleClass().add("secondary");
+                        Button download = Ui.button("v" + version.versionNo() + " · " + version.fileName()
+                                + " · " + humanSize(version.sizeBytes()), Ui.Icon.DOWNLOAD, "secondary");
                         download.setOnAction(e -> downloadVersion(
                                 submissionId, version.versionNo(), version.fileName()));
-                        submissionDetailBox.getChildren().add(download);
+                        files.getChildren().add(download);
                     }
                 },
                 this::showError);
@@ -1285,13 +1595,15 @@ public class UniFlowDesktopApp extends Application {
                     history.stream()
                             .filter(evaluation -> evaluation.feedback() != null)
                             .forEach(evaluation -> {
-                                Label label = new Label("Feedback: " + evaluation.feedback());
+                                Label label = Ui.label(evaluation.feedback(), "text-2");
                                 label.setWrapText(true);
-                                submissionDetailBox.getChildren().add(label);
+                                VBox box = new VBox(4, Ui.label("Feedback", "strong"), label);
+                                box.getStyleClass().add("description-box");
+                                feedback.getChildren().add(box);
                             });
                 },
                 this::showError);
-        updateReviewButtons(reviewQueueTable.getSelectionModel().getSelectedItem());
+        updateReviewButtons(selected);
     }
 
     private void updateReviewButtons(SubmissionQueueItem item) {
@@ -1382,21 +1694,9 @@ public class UniFlowDesktopApp extends Application {
     private VBox buildExamTab() {
         examModuleFilter = new ComboBox<>();
         examModuleFilter.setPromptText("Select a module");
-        examModuleFilter.setPrefWidth(260);
-        examModuleFilter.setCellFactory(list -> new ListCell<>() {
-            @Override
-            protected void updateItem(PlannerModule item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? "" : item.code() + " — " + item.name());
-            }
-        });
-        examModuleFilter.setButtonCell(new ListCell<>() {
-            @Override
-            protected void updateItem(PlannerModule item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty || item == null ? "" : item.code() + " — " + item.name());
-            }
-        });
+        examModuleFilter.setPrefWidth(280);
+        examModuleFilter.setCellFactory(list -> moduleCell());
+        examModuleFilter.setButtonCell(moduleCell());
         examModuleFilter.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -1405,19 +1705,14 @@ public class UniFlowDesktopApp extends Application {
                 });
 
         materialTable = new TableView<>();
-        materialTable.setPlaceholder(new Label("No materials yet"));
-        materialTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<MaterialResponse, String> materialTitle = new TableColumn<>("Material");
-        materialTitle.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
-        TableColumn<MaterialResponse, String> materialType = new TableColumn<>("Type");
-        materialType.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().type()));
-        TableColumn<MaterialResponse, String> materialVisibility = new TableColumn<>("Visibility");
-        materialVisibility.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().visibility()));
-        TableColumn<MaterialResponse, String> materialVersions = new TableColumn<>("Versions");
-        materialVersions.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                String.valueOf(cell.getValue().currentVersionNo())));
-        materialTable.getColumns().addAll(materialTitle, materialType, materialVisibility, materialVersions);
-        materialTable.setPrefHeight(150);
+        materialTable.setPlaceholder(Ui.emptyState(Ui.Icon.FILE, "No materials yet",
+                hasTeacherRole() ? "Upload a PDF to get started." : "Your teacher has not shared materials yet."));
+        materialTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        materialTable.getColumns().add(column("Material", MaterialResponse::title));
+        materialTable.getColumns().add(pillColumn("Type", MaterialResponse::type));
+        materialTable.getColumns().add(column("Visibility", material -> Ui.humanize(material.visibility())));
+        materialTable.getColumns().add(column("Version", material -> "v" + material.currentVersionNo()));
+        materialTable.setPrefHeight(200);
         materialTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -1426,17 +1721,13 @@ public class UniFlowDesktopApp extends Application {
                 });
 
         quizTable = new TableView<>();
-        quizTable.setPlaceholder(new Label("No quizzes yet"));
-        quizTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<QuizResponse, String> quizTitle = new TableColumn<>("Quiz");
-        quizTitle.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
-        TableColumn<QuizResponse, String> quizDifficulty = new TableColumn<>("Difficulty");
-        quizDifficulty.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().difficulty()));
-        TableColumn<QuizResponse, String> quizCount = new TableColumn<>("Questions");
-        quizCount.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                String.valueOf(cell.getValue().questionCount())));
-        quizTable.getColumns().addAll(quizTitle, quizDifficulty, quizCount);
-        quizTable.setPrefHeight(150);
+        quizTable.setPlaceholder(Ui.emptyState(Ui.Icon.CHECK_CIRCLE, "No quizzes yet",
+                "Quizzes are generated from course materials."));
+        quizTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        quizTable.getColumns().add(column("Quiz", QuizResponse::title));
+        quizTable.getColumns().add(pillColumn("Difficulty", QuizResponse::difficulty));
+        quizTable.getColumns().add(column("Questions", quiz -> String.valueOf(quiz.questionCount())));
+        quizTable.setPrefHeight(200);
         quizTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -1445,17 +1736,12 @@ public class UniFlowDesktopApp extends Application {
                 });
 
         reviewCardTable = new TableView<>();
-        reviewCardTable.setPlaceholder(new Label("No review cards due"));
-        reviewCardTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<ReviewCardResponse, String> cardConcept = new TableColumn<>("Concept");
-        cardConcept.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().concept()));
-        TableColumn<ReviewCardResponse, String> cardReps = new TableColumn<>("Reps");
-        cardReps.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                String.valueOf(cell.getValue().repetitions())));
-        TableColumn<ReviewCardResponse, String> cardDue = new TableColumn<>("Due");
-        cardDue.setCellValueFactory(cell -> new ReadOnlyStringWrapper(formatInstant(cell.getValue().dueAt())));
-        reviewCardTable.getColumns().addAll(cardConcept, cardReps, cardDue);
-        reviewCardTable.setPrefHeight(140);
+        reviewCardTable.setPlaceholder(Ui.emptyState(Ui.Icon.BOOK, "No cards due", "Spaced-review cards appear after quizzes."));
+        reviewCardTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        reviewCardTable.getColumns().add(column("Concept", ReviewCardResponse::concept));
+        reviewCardTable.getColumns().add(column("Reps", card -> String.valueOf(card.repetitions())));
+        reviewCardTable.getColumns().add(column("Due", card -> card.dueAt() == null ? "—" : Ui.relative(card.dueAt())));
+        reviewCardTable.setPrefHeight(200);
         reviewCardTable.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldValue, newValue) -> {
                     if (newValue != null) {
@@ -1464,71 +1750,87 @@ public class UniFlowDesktopApp extends Application {
                 });
 
         weakTopicTable = new TableView<>();
-        weakTopicTable.setPlaceholder(new Label("No weak topics recorded"));
-        weakTopicTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        TableColumn<WeakTopicResponse, String> topic = new TableColumn<>("Topic");
-        topic.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().concept()));
-        TableColumn<WeakTopicResponse, String> topicMastery = new TableColumn<>("Mastery");
-        topicMastery.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatNumber(cell.getValue().mastery())));
-        TableColumn<WeakTopicResponse, String> topicAttempts = new TableColumn<>("Attempts");
-        topicAttempts.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                String.valueOf(cell.getValue().attempts())));
-        weakTopicTable.getColumns().addAll(topic, topicMastery, topicAttempts);
-        weakTopicTable.setPrefHeight(140);
+        weakTopicTable.setPlaceholder(Ui.emptyState(Ui.Icon.TREND, "No weak topics", "Keep practising to see insights."));
+        weakTopicTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        weakTopicTable.getColumns().add(column("Topic", WeakTopicResponse::concept));
+        weakTopicTable.getColumns().add(progressColumn("Mastery", topic -> fraction(topic.mastery())));
+        weakTopicTable.getColumns().add(column("Attempts", topic -> String.valueOf(topic.attempts())));
+        weakTopicTable.setPrefHeight(200);
 
-        Button uploadButton = new Button("Upload PDF");
-        uploadButton.getStyleClass().add("primary");
+        Button uploadButton = Ui.button("Upload PDF", Ui.Icon.UPLOAD, "primary");
         uploadButton.setOnAction(e -> uploadMaterial());
-        uploadButton.setVisible(hasTeacherRole());
-        uploadButton.setManaged(hasTeacherRole());
-        Button generateButton = new Button("Generate quiz");
-        generateButton.getStyleClass().add("secondary");
+        setShown(uploadButton, hasTeacherRole());
+        Button generateButton = Ui.button("Generate quiz", Ui.Icon.SPARK, "secondary");
         generateButton.setOnAction(e -> generateQuiz());
-        generateButton.setVisible(hasTeacherRole());
-        generateButton.setManaged(hasTeacherRole());
-        Button examStartButton = new Button("Start / answer quiz");
-        examStartButton.getStyleClass().add("secondary");
+        setShown(generateButton, hasTeacherRole());
+        Button examStartButton = Ui.button("Start quiz", Ui.Icon.PLAY, "primary");
         examStartButton.setOnAction(e -> startQuiz());
-        examStartButton.setVisible(isStudent());
-        examStartButton.setManaged(isStudent());
-        Button askButton = new Button("Ask material");
-        askButton.getStyleClass().add("secondary");
-        askButton.setOnAction(e -> askMaterial());
-        askButton.setVisible(isStudent());
-        askButton.setManaged(isStudent());
-        Button reviewButton = new Button("Review card");
-        reviewButton.getStyleClass().add("secondary");
+        setShown(examStartButton, isStudent());
+        Button reviewButton = Ui.button("Review card", Ui.Icon.BOOK, "secondary");
         reviewButton.setOnAction(e -> reviewSelectedCard());
-        reviewButton.setVisible(isStudent());
-        reviewButton.setManaged(isStudent());
-        HBox actions = new HBox(8, uploadButton, generateButton, examStartButton, askButton, reviewButton);
+        setShown(reviewButton, isStudent());
+        Button askButton = Ui.button("Ask a question", Ui.Icon.MESSAGE, "secondary");
+        askButton.setOnAction(e -> askMaterial());
+        setShown(askButton, isStudent());
 
-        examSummary = new Label("Select a module");
-        examSummary.getStyleClass().add("details");
-        readinessLabel = new Label("Readiness: —");
-        examScoreLabel = new Label("Score: —");
-        readinessLabel.getStyleClass().add("metric-value");
-        assistantAnswer = new Label("Ask a question grounded in the uploaded material.");
+        examSummary = Ui.label("Select a module", "muted");
+        HBox toolbar = new HBox(10, Ui.label("Module", "form-label"), examModuleFilter, examSummary, Ui.spacer(),
+                uploadButton, generateButton, reviewButton, examStartButton);
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+
+        // Readiness hero
+        readinessLabel = Ui.label("—", "huge-number");
+        readinessCaption = Ui.label("Pick a module to see your readiness", "muted");
+        readinessBar = new ProgressBar(0);
+        readinessBar.getStyleClass().addAll("slim-progress", "big-progress");
+        readinessBar.setMaxWidth(Double.MAX_VALUE);
+        examScoreLabel = Ui.label("No quiz attempt yet this session", "muted");
+        VBox readinessCard = new VBox(8, Ui.label("EXAM READINESS", "section-label"), readinessLabel,
+                readinessCaption, readinessBar, examScoreLabel);
+        readinessCard.getChildren().get(0).setStyle("-fx-padding: 0;");
+        readinessCard.getStyleClass().add("readiness-card");
+        readinessCard.setPrefWidth(340);
+        readinessCard.setMinWidth(300);
+
+        // Grounded assistant
+        assistantAnswer = Ui.label("Ask a question and get an answer grounded in the uploaded course material, "
+                + "with the pages it came from.");
         assistantAnswer.setWrapText(true);
+        HBox bubble = new HBox(10, Ui.iconTile(Ui.Icon.SPARK, "violet"), assistantAnswer);
+        bubble.setAlignment(Pos.TOP_LEFT);
+        bubble.getStyleClass().add("answer-bubble");
+        HBox.setHgrow(assistantAnswer, Priority.ALWAYS);
+        VBox assistantCard = Ui.card("Study assistant", askButton);
+        assistantCard.getChildren().add(bubble);
+        HBox.setHgrow(assistantCard, Priority.ALWAYS);
+        assistantCard.setMaxWidth(Double.MAX_VALUE);
 
-        Label materialsLabel = new Label("Course materials");
-        materialsLabel.getStyleClass().add("section-title");
-        Label quizzesLabel = new Label("Quizzes");
-        quizzesLabel.getStyleClass().add("section-title");
-        Label reviewLabel = new Label("Review queue");
-        reviewLabel.getStyleClass().add("section-title");
-        Label weakLabel = new Label("Weak topics");
-        weakLabel.getStyleClass().add("section-title");
-        VBox content = new VBox(12, examModuleFilter, actions, readinessLabel, examScoreLabel, examSummary,
-                materialsLabel, materialTable, quizzesLabel, quizTable,
-                reviewLabel, reviewCardTable, weakLabel, weakTopicTable, assistantAnswer);
-        content.setPadding(new Insets(18));
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("scroll-pane");
-        VBox root = new VBox(scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
+        HBox top = new HBox(14, readinessCard, assistantCard);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(14);
+        grid.setVgap(14);
+        ColumnConstraints half = new ColumnConstraints();
+        half.setPercentWidth(50);
+        grid.getColumnConstraints().addAll(half, half);
+        VBox materials = Ui.card("Course materials");
+        materials.getChildren().add(materialTable);
+        VBox quizzes = Ui.card("Quizzes");
+        quizzes.getChildren().add(quizTable);
+        VBox review = Ui.card("Spaced review");
+        review.getChildren().add(reviewCardTable);
+        VBox weak = Ui.card("Weak topics");
+        weak.getChildren().add(weakTopicTable);
+        grid.add(materials, 0, 0);
+        grid.add(quizzes, 1, 0);
+        grid.add(review, 0, 1);
+        grid.add(weak, 1, 1);
+
+        VBox content = new VBox(16, toolbar, top, grid);
+        content.getStyleClass().add("page-body");
+        VBox root = new VBox(scrollPage(content));
+        VBox.setVgrow(root.getChildren().get(0), Priority.ALWAYS);
+        root.getStyleClass().add("page");
         return root;
     }
 
@@ -1601,8 +1903,14 @@ public class UniFlowDesktopApp extends Application {
                 },
                 readiness -> {
                     if (requestId == examRequestSeq.get()) {
-                        readinessLabel.setText("Readiness: " + formatNumber(readiness.score())
-                                + " (" + readiness.label() + (readiness.estimate() ? ", estimate" : "") + ")");
+                        double value = fraction(readiness.score());
+                        readinessLabel.setText(Math.round(value * 100) + "%");
+                        readinessBar.setProgress(value);
+                        readinessCaption.setText(Ui.humanize(readiness.label())
+                                + (readiness.estimate() ? " · estimate" : "")
+                                + (readiness.weakTopics().isEmpty() ? ""
+                                : " · focus on " + String.join(", ", readiness.weakTopics().stream().limit(3).toList())));
+                        readinessCaption.setWrapText(true);
                     }
                 },
                 error -> guardExamError(requestId, "Readiness: " + error));
@@ -1867,29 +2175,40 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private VBox buildCalendarTab() {
-        Button previous = new Button("‹");
-        previous.getStyleClass().add("secondary");
+        Button previous = Ui.iconButton(Ui.Icon.LEFT, "Previous month");
         previous.setOnAction(e -> {
             calendarMonth = calendarMonth.minusMonths(1);
             loadCalendar();
         });
-        Button next = new Button("›");
-        next.getStyleClass().add("secondary");
+        Button next = Ui.iconButton(Ui.Icon.RIGHT, "Next month");
         next.setOnAction(e -> {
             calendarMonth = calendarMonth.plusMonths(1);
             loadCalendar();
         });
-        calendarLabel = new Label();
-        calendarLabel.getStyleClass().add("section-title");
-        Button export = new Button("Export .ics");
-        export.getStyleClass().add("primary");
+        Button today = Ui.button("Today", null, "secondary");
+        today.setOnAction(e -> {
+            calendarMonth = YearMonth.now();
+            loadCalendar();
+        });
+        calendarLabel = Ui.label("", "card-title");
+        calendarLabel.setStyle("-fx-font-size: 18px;");
+        calendarLabel.setMinWidth(170);
+        Button export = Ui.button("Export .ics", Ui.Icon.DOWNLOAD, "primary");
         export.setOnAction(e -> exportCalendar());
-        calendarStatus = new Label();
-        calendarStatus.getStyleClass().add("details");
+        calendarStatus = Ui.label("", "muted");
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(10, previous, calendarLabel, next, spacer, calendarStatus, export);
+        HBox legend = new HBox(12);
+        legend.setAlignment(Pos.CENTER_LEFT);
+        for (String type : List.of("COURSE", "TD", "TP", "PROJECT", "EXAM")) {
+            Region dot = new Region();
+            dot.getStyleClass().addAll("dot", "tone-" + Ui.toneFor(type));
+            HBox item = new HBox(5, dot, Ui.label(Ui.humanize(type), "muted"));
+            item.setAlignment(Pos.CENTER_LEFT);
+            legend.getChildren().add(item);
+        }
+
+        HBox header = new HBox(10, previous, calendarLabel, next, today, Ui.spacer(), legend,
+                new Region() {{ setMinWidth(8); }}, calendarStatus, export);
         header.setAlignment(Pos.CENTER_LEFT);
 
         calendarGrid = new GridPane();
@@ -1903,97 +2222,139 @@ public class UniFlowDesktopApp extends Application {
             calendarGrid.getColumnConstraints().add(column);
         }
         RowConstraints headerRow = new RowConstraints();
-        headerRow.setMinHeight(30);
-        headerRow.setPrefHeight(30);
+        headerRow.setMinHeight(26);
+        headerRow.setPrefHeight(26);
         calendarGrid.getRowConstraints().add(headerRow);
         for (int i = 0; i < 6; i++) {
             RowConstraints row = new RowConstraints();
             row.setVgrow(Priority.ALWAYS);
-            row.setPercentHeight(100.0 / 6);
+            row.setMinHeight(84);
             calendarGrid.getRowConstraints().add(row);
         }
 
-        VBox root = new VBox(12, header, calendarGrid);
-        root.setPadding(new Insets(18));
+        VBox root = new VBox(14, header, calendarGrid);
+        root.getStyleClass().addAll("page", "page-body");
         VBox.setVgrow(calendarGrid, Priority.ALWAYS);
         return root;
     }
 
     private VBox buildNotificationsTab() {
-        Label title = new Label("Notifications");
-        title.getStyleClass().add("section-title");
+        ToggleGroup filter = new ToggleGroup();
+        ToggleButton all = segment("All", null, filter);
+        ToggleButton unread = segment("Unread", null, filter);
+        all.setSelected(true);
+        filter.selectedToggleProperty().addListener((observable, oldToggle, newToggle) -> {
+            if (newToggle == null) {
+                oldToggle.setSelected(true);
+                return;
+            }
+            notificationMode = newToggle == unread ? "Unread" : "All";
+            loadNotifications(0);
+        });
+        HBox switcher = new HBox(2, all, unread);
+        switcher.getStyleClass().add("segmented");
 
-        notificationFilter = new ComboBox<>(FXCollections.observableArrayList("All", "Unread"));
-        notificationFilter.setValue("All");
-        notificationFilter.setOnAction(e -> loadNotifications(0));
-        notificationTable = new TableView<>();
-        notificationTable.setPlaceholder(new Label("No notifications yet"));
-        notificationTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        notificationTable.getColumns().add(column("Type", NotificationResponse::type));
-        notificationTable.getColumns().add(column("Title", NotificationResponse::title));
-        notificationTable.getColumns().add(column("Message", NotificationResponse::body));
-        notificationTable.getColumns().add(column("Received", notification -> formatInstant(notification.createdAt())));
-        notificationTable.getColumns().add(column("Read", notification -> notification.read() ? "Yes" : "No"));
+        notificationTable = new ListView<>();
+        notificationTable.setPlaceholder(Ui.emptyState(Ui.Icon.BELL, "You're all caught up",
+                "New notifications will appear here in real time."));
+        notificationTable.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(NotificationResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(null);
+                if (empty || item == null) {
+                    setGraphic(null);
+                    return;
+                }
+                Label title = Ui.label(item.title(), "row-title");
+                Label body = Ui.label(item.body(), "row-body");
+                body.setWrapText(true);
+                Label meta = Ui.label(Ui.humanize(item.type()) + "  ·  " + Ui.relative(item.createdAt()), "row-meta");
+                VBox text = new VBox(3, title, body, meta);
+                HBox.setHgrow(text, Priority.ALWAYS);
+                text.setMaxWidth(Double.MAX_VALUE);
+                text.setMinWidth(0);
+                HBox row = new HBox(12, Ui.iconTile(notificationIcon(item.type()), notificationTone(item.type())), text);
+                if (!item.read()) {
+                    Region dot = new Region();
+                    dot.getStyleClass().add("unread-dot");
+                    row.getChildren().add(dot);
+                    row.getStyleClass().add("unread");
+                }
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.getStyleClass().add("row");
+                row.setMaxWidth(Double.MAX_VALUE);
+                row.prefWidthProperty().bind(list.widthProperty().subtract(24));
+                setGraphic(row);
+            }
+        });
+        notificationTable.setOnMouseClicked(e -> {
+            if (e.getClickCount() == 2) {
+                markSelectedNotificationRead();
+            }
+        });
+        VBox.setVgrow(notificationTable, Priority.ALWAYS);
 
-        Button refresh = new Button("Refresh");
-        refresh.getStyleClass().add("secondary");
+        Button refresh = Ui.button("Refresh", Ui.Icon.REFRESH, "secondary");
         refresh.setOnAction(e -> loadNotifications(notificationPage));
-        Button markRead = new Button("Mark selected as read");
-        markRead.getStyleClass().add("primary");
+        Button markRead = Ui.button("Mark as read", Ui.Icon.CHECK, "primary");
         markRead.setOnAction(e -> markSelectedNotificationRead());
-        Button previous = new Button("Previous");
+        Button previous = Ui.iconButton(Ui.Icon.LEFT, "Previous page");
         previous.setOnAction(e -> loadNotifications(Math.max(0, notificationPage - 1)));
-        Button next = new Button("Next");
+        Button next = Ui.iconButton(Ui.Icon.RIGHT, "Next page");
         next.setOnAction(e -> {
             if (notificationTotalPages == 0 || notificationPage + 1 < notificationTotalPages) {
                 loadNotifications(notificationPage + 1);
             }
         });
-        notificationStatus = metricValue();
-        HBox pager = new HBox(8, previous, notificationStatus, next);
-        pager.setAlignment(Pos.CENTER_LEFT);
-        HBox actions = new HBox(10, refresh, markRead, pager);
+        notificationStatus = Ui.label("", "muted");
+        HBox actions = new HBox(10, switcher, Ui.spacer(), notificationStatus, previous, next, refresh, markRead);
         actions.setAlignment(Pos.CENTER_LEFT);
 
-        VBox content = new VBox(12, title, notificationFilter, actions, notificationTable);
-        VBox.setVgrow(notificationTable, Priority.ALWAYS);
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("scroll-pane");
-        VBox root = new VBox(scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
+        Label hint = Ui.label("Tip: double-click a notification to mark it as read.", "muted");
+        VBox root = new VBox(14, actions, notificationTable, hint);
+        root.getStyleClass().addAll("page", "page-body");
         return root;
     }
 
     private VBox buildSchedulerTab() {
-        Label title = new Label("Smart Scheduler");
-        title.getStyleClass().add("section-title");
+        hoursPerDay = new Spinner<>(1, 12, 4);
+        hoursPerDay.setPrefWidth(80);
+        hoursPerDay.setEditable(true);
+        planDays = new ComboBox<>(FXCollections.observableArrayList(7, 14));
+        planDays.setValue(7);
+        planDays.setButtonCell(daysCell());
+        planDays.setCellFactory(list -> daysCell());
 
-        scheduleTable = new TableView<>();
-        scheduleTable.setPlaceholder(new Label("No study plan available"));
-        scheduleTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        scheduleTable.getColumns().add(column("Date", day -> day.date().toString()));
-        scheduleTable.getColumns().add(column("Capacity", day -> formatHours(day.capacityHours())));
-        scheduleTable.getColumns().add(column("Planned", day -> formatHours(day.plannedHours())));
-        scheduleTable.getColumns().add(column("Items", day -> day.items().stream()
-                .map(item -> item.title() + " (" + formatHours(item.hours()) + ")")
-                .collect(Collectors.joining("; "))));
-        scheduleSummary = metricValue();
-        scheduleStatus = metricValue();
+        Button generate = Ui.button("Generate plan", Ui.Icon.SPARK, "primary");
+        generate.setOnAction(e -> loadSchedule());
 
-        Button refresh = new Button("Generate plan");
-        refresh.getStyleClass().add("primary");
-        refresh.setOnAction(e -> loadSchedule());
-        HBox actions = new HBox(10, refresh, scheduleSummary);
-        actions.setAlignment(Pos.CENTER_LEFT);
+        scheduleSummary = Ui.label("—", "stat-value");
+        scheduleStatus = Ui.label("", "muted");
+        scheduleCoverage = new ProgressBar(0);
+        scheduleCoverage.getStyleClass().addAll("slim-progress", "big-progress");
+        scheduleCoverage.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(scheduleCoverage, Priority.ALWAYS);
 
-        VBox content = new VBox(12, title, actions, scheduleTable, scheduleStatus);
-        VBox.setVgrow(scheduleTable, Priority.ALWAYS);
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("scroll-pane");
-        VBox root = new VBox(scroll);
-        VBox.setVgrow(scroll, Priority.ALWAYS);
+        HBox controls = new HBox(10, Ui.label("Hours per day", "form-label"), hoursPerDay,
+                Ui.label("Horizon", "form-label"), planDays, generate);
+        controls.setAlignment(Pos.CENTER_LEFT);
+        VBox coverage = new VBox(6, Ui.label("Planned vs. required", "stat-label"), scheduleSummary,
+                scheduleCoverage, scheduleStatus);
+        HBox.setHgrow(coverage, Priority.ALWAYS);
+        HBox header = new HBox(24, coverage, controls);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("surface");
+
+        scheduleCollisions = new VBox(8);
+        scheduleDays = new FlowPane(12, 12);
+        scheduleDays.getChildren().add(Ui.emptyState(Ui.Icon.CLOCK, "No plan yet", "Generate a plan to see your week."));
+
+        VBox content = new VBox(16, header, scheduleCollisions, scheduleDays);
+        content.getStyleClass().add("page-body");
+        VBox root = new VBox(scrollPage(content));
+        VBox.setVgrow(root.getChildren().get(0), Priority.ALWAYS);
+        root.getStyleClass().add("page");
         return root;
     }
 
@@ -2004,13 +2365,7 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void selectTab(String title) {
-        if (tabs == null) {
-            return;
-        }
-        tabs.getTabs().stream()
-                .filter(tab -> title.equals(tab.getText()))
-                .findFirst()
-                .ifPresent(tab -> tabs.getSelectionModel().select(tab));
+        navigate(title);
     }
 
     private void loadUnreadCount() {
@@ -2029,20 +2384,19 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void updateUnreadBadge(long count) {
-        if (unreadBadge == null) {
-            return;
+        String text = count > 99 ? "99+" : String.valueOf(count);
+        for (Label badge : new Label[]{unreadBadge, bellBadge}) {
+            if (badge != null) {
+                badge.setText(text);
+                badge.setVisible(count > 0);
+            }
         }
-        unreadBadge.setText(count > 99 ? "99+" : String.valueOf(count));
-        unreadBadge.setVisible(count > 0);
-        unreadBadge.setManaged(count > 0);
     }
 
     private void loadNotifications(int page) {
         long requestId = notificationRequestSeq.incrementAndGet();
         int safePage = Math.max(page, 0);
-        String unreadOnly = notificationFilter != null && "Unread".equals(notificationFilter.getValue())
-                ? "true"
-                : "false";
+        String unreadOnly = "Unread".equals(notificationMode) ? "true" : "false";
         sendAsync(
                 () -> authRequest("/api/v1/notifications?unreadOnly=" + unreadOnly
                         + "&page=" + safePage + "&size=" + PAGE_SIZE).GET().build(),
@@ -2058,8 +2412,8 @@ public class UniFlowDesktopApp extends Application {
                         return;
                     }
                     notificationTable.setItems(FXCollections.observableArrayList(response.content()));
-                    notificationStatus.setText("Page " + (response.page() + 1) + " / "
-                            + Math.max(1, response.totalPages()) + " · " + response.totalElements() + " total");
+                    notificationStatus.setText("Page " + (response.page() + 1) + " of "
+                            + Math.max(1, response.totalPages()) + "  ·  " + response.totalElements() + " total");
                     loadUnreadCount();
                 }),
                 this::showError
@@ -2069,7 +2423,11 @@ public class UniFlowDesktopApp extends Application {
     private void markSelectedNotificationRead() {
         NotificationResponse selected = notificationTable.getSelectionModel().getSelectedItem();
         if (selected == null) {
-            showError("Select a notification first.");
+            toast("Select a notification first", true);
+            return;
+        }
+        if (selected.read()) {
+            toast("Already read", false);
             return;
         }
         sendWithRetry(() -> authRequest("/api/v1/notifications/" + selected.id() + "/read")
@@ -2083,17 +2441,22 @@ public class UniFlowDesktopApp extends Application {
                         showError(extractErrorMessage(response));
                         return;
                     }
+                    toast("Marked as read", false);
                     loadNotifications(notificationPage);
                 }));
     }
 
     private void loadSchedule() {
         long requestId = scheduleRequestSeq.incrementAndGet();
-        String baseQuery = "/api/v1/planner/schedule?hoursPerDay=4&days=7";
+        scheduleLoaded = true;
+        int hours = hoursPerDay == null || hoursPerDay.getValue() == null ? 4 : hoursPerDay.getValue();
+        int days = planDays == null || planDays.getValue() == null ? 7 : planDays.getValue();
+        String baseQuery = "/api/v1/planner/schedule?hoursPerDay=" + hours + "&days=" + days;
         PlannerModule selectedModule = moduleFilter == null ? null : moduleFilter.getValue();
-        String query = selectedModule == null
+        String query = selectedModule == null || selectedModule.id() == null
                 ? baseQuery
                 : baseQuery + "&moduleId=" + encode(selectedModule.id().toString());
+        scheduleStatus.setText("Building plan...");
         sendAsync(
                 () -> authRequest(query).GET().build(),
                 new TypeReference<StudyPlanResponse>() {
@@ -2102,20 +2465,12 @@ public class UniFlowDesktopApp extends Application {
                     if (requestId != scheduleRequestSeq.get() || currentTokens == null) {
                         return;
                     }
-                    scheduleTable.setItems(FXCollections.observableArrayList(plan.days()));
-                    StringBuilder summary = new StringBuilder("Planned ")
-                            .append(formatHours(plan.totalPlannedHours())).append(" of ")
-                            .append(formatHours(plan.totalRequiredHours()));
-                    if (!plan.collisions().isEmpty()) {
-                        String collisions = plan.collisions().stream()
-                                .map(this::describeCollision)
-                                .collect(Collectors.joining("; "));
-                        summary.append(" · Collisions: ").append(collisions);
-                    }
-                    scheduleSummary.setText(summary.toString());
-                    scheduleStatus.setText("Plan for " + plan.startDate() + " · " + plan.daysRequested() + " days");
+                    renderSchedule(plan);
                 }),
-                this::showError
+                error -> {
+                    scheduleStatus.setText("Could not build plan");
+                    showError(error);
+                }
         );
     }
 
@@ -2159,24 +2514,49 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private VBox buildAccountTab() {
-        Label title = new Label("Account");
-        title.getStyleClass().add("section-title");
-
-        VBox card = new VBox(8,
-                new Label("Name: " + currentUser.firstName() + " " + currentUser.lastName()),
-                new Label("Email: " + currentUser.email()),
-                new Label("School: " + currentUser.schoolId()),
-                new Label("Roles: " + String.join(", ", currentUser.roles())),
-                new Label("Access token: active (auto-refresh enabled)")
-        );
-        card.getStyleClass().add("detail-card");
-
-        Button logout = new Button("Log out");
-        logout.getStyleClass().add("secondary");
+        String fullName = currentUser.firstName() + " " + currentUser.lastName();
+        HBox roles = new HBox(6);
+        currentUser.roles().forEach(role -> roles.getChildren().add(Ui.pill(role, "violet")));
+        VBox identity = new VBox(4, Ui.label(fullName, "page-title"), Ui.label(currentUser.email(), "muted"), roles);
+        roles.setPadding(new Insets(4, 0, 0, 0));
+        Button logout = Ui.button("Log out", Ui.Icon.LOGOUT, "danger");
         logout.setOnAction(e -> logout());
+        HBox profile = new HBox(16, Ui.avatar(fullName, 64), identity, Ui.spacer(), logout);
+        profile.setAlignment(Pos.CENTER_LEFT);
+        profile.getStyleClass().add("surface");
 
-        VBox root = new VBox(16, title, card, logout);
-        root.setPadding(new Insets(18));
+        GridPane details = new GridPane();
+        details.setHgap(18);
+        details.setVgap(12);
+        details.addRow(0, Ui.label("School", "prop-key"), Ui.label(String.valueOf(currentUser.schoolId()), "prop-value"));
+        details.addRow(1, Ui.label("User ID", "prop-key"), Ui.label(String.valueOf(currentUser.id()), "prop-value"));
+        details.addRow(2, Ui.label("Session", "prop-key"), Ui.pill("Active · auto-refresh", "green"));
+        details.addRow(3, Ui.label("Live updates", "prop-key"), Ui.pill("WebSocket connected", "blue"));
+        details.addRow(4, Ui.label("Server", "prop-key"), Ui.label(API_BASE, "prop-value"));
+        VBox detailsCard = Ui.card("Session");
+        detailsCard.getChildren().add(details);
+        HBox.setHgrow(detailsCard, Priority.ALWAYS);
+        detailsCard.setMaxWidth(Double.MAX_VALUE);
+
+        GridPane shortcuts = new GridPane();
+        shortcuts.setHgap(18);
+        shortcuts.setVgap(10);
+        String[][] keys = {
+                {"Ctrl K", "Search activities"},
+                {"Ctrl 1 – 9", "Jump to a page in the sidebar"},
+                {"F5 / Ctrl R", "Refresh the current page"},
+                {"Esc", "Close the activity details panel"},
+                {"Double-click", "Update a task / mark a notification read"}};
+        for (int i = 0; i < keys.length; i++) {
+            shortcuts.addRow(i, Ui.label(keys[i][0], "kbd"), Ui.label(keys[i][1], "text-2"));
+        }
+        VBox shortcutsCard = Ui.card("Keyboard shortcuts");
+        shortcutsCard.getChildren().add(shortcuts);
+        HBox.setHgrow(shortcutsCard, Priority.ALWAYS);
+        shortcutsCard.setMaxWidth(Double.MAX_VALUE);
+
+        VBox root = new VBox(16, profile, new HBox(14, detailsCard, shortcutsCard));
+        root.getStyleClass().addAll("page", "page-body");
         return root;
     }
 
@@ -2204,23 +2584,42 @@ public class UniFlowDesktopApp extends Application {
     }
 
     private void loadDashboard() {
-        dashboardStatus.setText("Loading dashboard...");
+        dashboardStatus.setText("Loading...");
         sendAsync(() -> authRequest("/api/v1/planner/dashboard").GET().build(),
                 new TypeReference<PlannerDashboardResponse>() {
                 },
                 dashboard -> {
-                    totalHoursValue.setText(formatNumber(dashboard.totalRemainingHours()));
+                    totalHoursValue.setText(formatNumber(dashboard.totalRemainingHours()) + " h");
                     dailyHoursValue.setText(formatNumber(dashboard.recommendedDailyHours()) + " h");
-                    highWorkloadValue.setText(dashboard.highWorkload() ? "Yes" : "No");
-                    highWorkloadValue.getStyleClass().remove("metric-alert");
-                    if (dashboard.highWorkload()) {
-                        highWorkloadValue.getStyleClass().add("metric-alert");
+                    overdueValue.setText(String.valueOf(dashboard.overdue().size()));
+                    overdueValue.getStyleClass().remove("alert");
+                    if (!dashboard.overdue().isEmpty()) {
+                        overdueValue.getStyleClass().add("alert");
                     }
-                    farthestDeadlineValue.setText(dashboard.farthestDeadlineDays() + " days");
-                    todayTable.setItems(FXCollections.observableArrayList(dashboard.todayPlan()));
-                    upcomingTable.setItems(FXCollections.observableArrayList(dashboard.upcoming()));
-                    overdueTable.setItems(FXCollections.observableArrayList(dashboard.overdue()));
-                    dashboardStatus.setText("Updated " + DATE_FORMAT.format(Instant.now()));
+                    highWorkloadValue.setText(dashboard.highWorkload() ? "High workload this week" : "Workload is manageable");
+                    farthestDeadlineValue.setText(String.valueOf(dashboard.farthestDeadlineDays()));
+
+                    fillWorkloadList(todayList, dashboard.todayPlan(), true, Ui.Icon.CHECK_CIRCLE,
+                            "Nothing planned for today", "Enjoy the breathing room, or get ahead on upcoming work.");
+                    fillWorkloadList(upcomingList, dashboard.upcoming(), false, Ui.Icon.CALENDAR,
+                            "No upcoming deadlines", "New activities will appear here once published.");
+                    fillWorkloadList(overdueList, dashboard.overdue(), false, Ui.Icon.CHECK,
+                            "Nothing overdue", "You are fully caught up.");
+
+                    int overdue = dashboard.overdue().size();
+                    overdueBannerText.setText(overdue + (overdue == 1 ? " activity is overdue." : " activities are overdue."));
+                    setShown(overdueBanner, overdue > 0 && !overdueBannerDismissed);
+
+                    renderWorkloadChart(dashboard);
+
+                    if (focusValue != null) {
+                        focusValue.setText(formatNumber(dashboard.recommendedDailyHours()) + " h");
+                        focusText.setText(dashboard.todayPlan().isEmpty()
+                                ? "No study blocks planned today"
+                                : "across " + dashboard.todayPlan().size()
+                                + (dashboard.todayPlan().size() == 1 ? " activity" : " activities") + " today");
+                    }
+                    dashboardStatus.setText("Updated " + TIME_FORMAT.format(java.time.LocalTime.now()));
                 },
                 error -> {
                     dashboardStatus.setText("Could not load dashboard");
@@ -2266,14 +2665,24 @@ public class UniFlowDesktopApp extends Application {
                     if (requestId != activityRequestSeq.get()) {
                         return;
                     }
+                    UUID keepSelected = pendingActivityId != null ? pendingActivityId
+                            : selectedActivity == null ? null : selectedActivity.id();
+                    pendingActivityId = null;
                     activityTable.setItems(FXCollections.observableArrayList(result.content()));
+                    renderActivityBoard(result.content());
                     activityPage = result.page();
                     activityTotalPages = result.totalPages();
                     pageLabel.setText("Page " + (result.page() + 1) + " of " + Math.max(result.totalPages(), 1));
                     previousPageButton.setDisable(result.page() <= 0);
                     nextPageButton.setDisable(result.page() + 1 >= result.totalPages());
-                    activityStatus.setText(result.totalElements() + " activities");
-                    if (result.content().isEmpty()) {
+                    activityStatus.setText(result.totalElements()
+                            + (result.totalElements() == 1 ? " activity" : " activities"));
+                    ActivityResponse reselect = keepSelected == null ? null : result.content().stream()
+                            .filter(activity -> keepSelected.equals(activity.id()))
+                            .findFirst().orElse(null);
+                    if (reselect != null) {
+                        activityTable.getSelectionModel().select(reselect);
+                    } else {
                         updateActivityDetail(null);
                     }
                 },
@@ -2288,42 +2697,64 @@ public class UniFlowDesktopApp extends Application {
 
     private void updateActivityDetail(ActivityResponse activity) {
         selectedActivity = activity;
-        boolean hasActivity = activity != null;
-        if (!hasActivity) {
-            detailTitle.setText("Select an activity");
-            detailMeta.setText("");
-            detailDescription.setText("");
-            startButton.setVisible(false);
-            completeButton.setVisible(false);
-            publishButton.setVisible(false);
-            closeButton.setVisible(false);
-            archiveButton.setVisible(false);
-            startButton.setManaged(false);
-            completeButton.setManaged(false);
-            publishButton.setManaged(false);
-            closeButton.setManaged(false);
-            archiveButton.setManaged(false);
+        highlightActivityCard(activity);
+        if (activity == null) {
+            activitiesPage.setRight(null);
             return;
         }
 
+        drawerCreated.setText(activity.createdAt() == null ? "Activity details"
+                : "Created on " + SHORT_DATE.format(activity.createdAt()));
         detailTitle.setText(activity.title());
-        StringBuilder meta = new StringBuilder();
-        meta.append(activity.moduleCode() == null ? "Module" : activity.moduleCode())
-                .append(" · ")
-                .append(activity.type())
-                .append(" · ")
-                .append(activity.status());
+
+        drawerProps.getChildren().clear();
+        int row = 0;
+        addProp(row++, Ui.Icon.TREND, "Status", Ui.pill(activity.status()));
+        if (activity.completionStatus() != null) {
+            addProp(row++, Ui.Icon.CHECK_CIRCLE, "My progress", Ui.pill(activity.completionStatus()));
+        }
+        addProp(row++, Ui.Icon.TAG, "Type", Ui.pill(activity.type()));
+        addProp(row++, Ui.Icon.BOOK, "Module", Ui.label(activity.moduleCode() == null ? "—"
+                : activity.moduleCode() + (activity.moduleName() == null ? "" : " · " + activity.moduleName()),
+                "prop-value"));
         if (activity.dueAt() != null) {
-            meta.append(" · due ").append(DATE_FORMAT.format(activity.dueAt()));
+            Label due = Ui.label(DATE_FORMAT.format(activity.dueAt()), "prop-value");
+            Label relative = Ui.label(Ui.relative(activity.dueAt()), "muted");
+            addProp(row++, Ui.Icon.CALENDAR, "Due date", new HBox(8, due, relative));
         }
-        meta.append(" · ").append(formatHours(activity.estimatedHours())).append(" estimated");
+        addProp(row++, Ui.Icon.TIMER, "Estimated", Ui.label(formatHours(activity.estimatedHours()), "prop-value"));
         if (activity.remainingHours() != null) {
-            meta.append(" · ").append(formatHours(activity.remainingHours())).append(" remaining");
+            addProp(row++, Ui.Icon.CLOCK, "Remaining", Ui.label(formatHours(activity.remainingHours()), "prop-value"));
         }
-        detailMeta.setText(meta.toString());
+        if (activity.weight() != null) {
+            addProp(row++, Ui.Icon.LAYERS, "Weight", Ui.label(formatNumber(activity.weight()), "prop-value"));
+        }
+        if (activity.manualPriority() != null) {
+            addProp(row++, Ui.Icon.FLAG, "Priority", Ui.label("P" + activity.manualPriority(), "prop-value"));
+        }
+
+        drawerProgress.getChildren().setAll(Ui.progress(
+                "COMPLETED".equals(activity.completionStatus()) ? 1
+                        : Ui.completion(activity.estimatedHours(), activity.remainingHours()), "Progress"));
+
         detailDescription.setText(activity.description() == null || activity.description().isBlank()
-                ? "No description"
+                ? "No description provided."
                 : activity.description());
+
+        drawerAttachments.getChildren().clear();
+        if (!activity.attachments().isEmpty()) {
+            drawerAttachments.getChildren().add(Ui.label("Attachments", "strong"));
+            FlowPane files = new FlowPane(8, 8);
+            activity.attachments().forEach(attachment -> {
+                HBox file = new HBox(8, Ui.iconTile(Ui.Icon.FILE, "rose"),
+                        new VBox(1, Ui.label(attachment.fileName(), "strong"),
+                                Ui.label(attachment.contentType() == null ? "File" : attachment.contentType(), "muted")));
+                file.setAlignment(Pos.CENTER_LEFT);
+                file.getStyleClass().add("attachment");
+                files.getChildren().add(file);
+            });
+            drawerAttachments.getChildren().add(files);
+        }
 
         boolean student = isStudent();
         boolean published = "PUBLISHED".equals(activity.status());
@@ -2347,6 +2778,17 @@ public class UniFlowDesktopApp extends Application {
 
         archiveButton.setVisible(!student && (published || "CLOSED".equals(activity.status())));
         archiveButton.setManaged(archiveButton.isVisible());
+
+        if (activitiesPage.getRight() == null) {
+            activitiesPage.setRight(activityDrawer);
+            activityDrawer.setTranslateX(40);
+            activityDrawer.setOpacity(0);
+            TranslateTransition slide = new TranslateTransition(javafx.util.Duration.millis(180), activityDrawer);
+            slide.setToX(0);
+            FadeTransition fade = new FadeTransition(javafx.util.Duration.millis(180), activityDrawer);
+            fade.setToValue(1);
+            new ParallelTransition(slide, fade).play();
+        }
     }
 
     private void updateCompletion(String status) {
@@ -2430,12 +2872,12 @@ public class UniFlowDesktopApp extends Application {
 
     private void renderCalendar(List<CalendarEvent> events) {
         calendarGrid.getChildren().clear();
-        String[] weekdays = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        String[] weekdays = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"};
         for (int i = 0; i < weekdays.length; i++) {
-            Label label = new Label(weekdays[i]);
-            label.getStyleClass().add("calendar-weekday");
+            Label label = Ui.label(weekdays[i], "calendar-weekday");
             label.setMaxWidth(Double.MAX_VALUE);
-            label.setAlignment(Pos.CENTER);
+            label.setAlignment(Pos.CENTER_LEFT);
+            label.setPadding(new Insets(0, 0, 0, 8));
             calendarGrid.add(label, i, 0);
         }
 
@@ -2459,25 +2901,27 @@ public class UniFlowDesktopApp extends Application {
                 cell.getStyleClass().add("calendar-cell-today");
             }
 
-            Label dayNumber = new Label(String.valueOf(date.getDayOfMonth()));
-            dayNumber.getStyleClass().add("calendar-date");
+            Label dayNumber = Ui.label(String.valueOf(date.getDayOfMonth()), "calendar-date");
             cell.getChildren().add(dayNumber);
 
             List<CalendarEvent> dayEvents = eventsByDate.getOrDefault(date, List.of());
             dayEvents.stream().limit(3).forEach(event -> {
-                Label eventLabel = new Label(event.title());
-                eventLabel.getStyleClass().add("calendar-event");
+                Label eventLabel = Ui.label(event.title(), "calendar-event", "tone-" + Ui.toneFor(event.type()));
                 eventLabel.setMaxWidth(Double.MAX_VALUE);
                 eventLabel.setTooltip(new Tooltip(
                         (event.moduleCode() == null ? "Module" : event.moduleCode())
-                                + " · " + event.type()
+                                + " · " + Ui.humanize(event.type())
                                 + "\n" + event.title()
-                                + "\nDue " + DATE_FORMAT.format(event.dueAt())));
+                                + "\nDue " + DATE_FORMAT.format(event.dueAt())
+                                + (event.completionStatus() == null ? "" : "\n" + Ui.humanize(event.completionStatus()))
+                                + "\nClick to open"));
+                eventLabel.setOnMouseClicked(e -> openActivity(event.activityId(), event.title()));
                 cell.getChildren().add(eventLabel);
             });
             if (dayEvents.size() > 3) {
-                Label more = new Label("+" + (dayEvents.size() - 3) + " more");
-                more.getStyleClass().add("calendar-more");
+                Label more = Ui.label("+" + (dayEvents.size() - 3) + " more", "calendar-more");
+                more.setTooltip(new Tooltip(dayEvents.stream().skip(3).map(CalendarEvent::title)
+                        .collect(Collectors.joining("\n"))));
                 cell.getChildren().add(more);
             }
 
@@ -2530,89 +2974,28 @@ public class UniFlowDesktopApp extends Application {
                 }));
     }
 
-    private TableView<WorkloadItem> workloadTable(String emptyText) {
-        TableView<WorkloadItem> table = new TableView<>();
-        table.setPlaceholder(new Label(emptyText));
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        table.setPrefHeight(220);
-
-        TableColumn<WorkloadItem, String> title = new TableColumn<>("Activity");
-        title.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
-
-        TableColumn<WorkloadItem, String> module = new TableColumn<>("Module");
-        module.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                cell.getValue().moduleCode() == null ? "—" : cell.getValue().moduleCode()));
-
-        TableColumn<WorkloadItem, String> due = new TableColumn<>("Due");
-        due.setCellValueFactory(cell -> new ReadOnlyStringWrapper(formatInstant(cell.getValue().dueAt())));
-
-        TableColumn<WorkloadItem, String> remaining = new TableColumn<>("Remaining");
-        remaining.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatHours(cell.getValue().remainingHours())));
-
-        TableColumn<WorkloadItem, String> suggested = new TableColumn<>("Today");
-        suggested.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatHours(cell.getValue().suggestedHoursToday())));
-
-        table.getColumns().addAll(title, module, due, remaining, suggested);
-        return table;
-    }
-
     private TableView<ActivityResponse> activityTable() {
         TableView<ActivityResponse> table = new TableView<>();
-        table.setPlaceholder(new Label("No activities match these filters"));
-        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        table.setPlaceholder(Ui.emptyState(Ui.Icon.SEARCH, "No activities match these filters",
+                "Try another module, type or date range."));
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
 
-        TableColumn<ActivityResponse, String> title = new TableColumn<>("Activity");
-        title.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().title()));
+        TableColumn<ActivityResponse, String> title = column("Activity", ActivityResponse::title);
+        title.setPrefWidth(260);
+        TableColumn<ActivityResponse, String> module = column("Module",
+                activity -> activity.moduleCode() == null ? "—" : activity.moduleCode());
+        TableColumn<ActivityResponse, String> type = pillColumn("Type", ActivityResponse::type);
+        TableColumn<ActivityResponse, String> due = column("Due", activity -> formatInstant(activity.dueAt()));
+        TableColumn<ActivityResponse, String> status = pillColumn("Status", ActivityResponse::status);
+        TableColumn<ActivityResponse, String> remaining = column("Remaining",
+                activity -> formatHours(activity.remainingHours()));
+        TableColumn<ActivityResponse, Double> progress = progressColumn("Progress",
+                activity -> "COMPLETED".equals(activity.completionStatus()) ? 1.0
+                        : Ui.completion(activity.estimatedHours(), activity.remainingHours()));
 
-        TableColumn<ActivityResponse, String> module = new TableColumn<>("Module");
-        module.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                cell.getValue().moduleCode() == null ? "—" : cell.getValue().moduleCode()));
-
-        TableColumn<ActivityResponse, String> type = new TableColumn<>("Type");
-        type.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().type()));
-
-        TableColumn<ActivityResponse, String> due = new TableColumn<>("Due");
-        due.setCellValueFactory(cell -> new ReadOnlyStringWrapper(formatInstant(cell.getValue().dueAt())));
-
-        TableColumn<ActivityResponse, String> status = new TableColumn<>("Status");
-        status.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().status()));
-
-        TableColumn<ActivityResponse, String> remaining = new TableColumn<>("Remaining");
-        remaining.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                formatHours(cell.getValue().remainingHours())));
-
-        TableColumn<ActivityResponse, String> progress = new TableColumn<>("Progress");
-        progress.setCellValueFactory(cell -> new ReadOnlyStringWrapper(
-                cell.getValue().completionStatus() == null ? "—" : cell.getValue().completionStatus()));
-
-        table.getColumns().addAll(title, module, type, due, status, remaining, progress);
+        table.getColumns().addAll(List.of(title, module, type, due, status, remaining));
+        table.getColumns().add(progress);
         return table;
-    }
-
-    private VBox section(String title, javafx.scene.Node content) {
-        Label label = new Label(title);
-        label.getStyleClass().add("section-title");
-        VBox box = new VBox(8, label, content);
-        VBox.setVgrow(content, Priority.ALWAYS);
-        return box;
-    }
-
-    private VBox metricCard(String label, Label value) {
-        Label caption = new Label(label);
-        caption.getStyleClass().add("metric-label");
-        VBox card = new VBox(4, value, caption);
-        card.getStyleClass().add("metric-card");
-        card.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(card, Priority.ALWAYS);
-        return card;
-    }
-
-    private Label metricValue() {
-        Label label = new Label("—");
-        label.getStyleClass().add("metric-value");
-        return label;
     }
 
     private ListCell<PlannerModule> moduleCell() {
@@ -2620,7 +3003,7 @@ public class UniFlowDesktopApp extends Application {
             @Override
             protected void updateItem(PlannerModule item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? "" : item.code() + " — " + item.name());
+                setText(empty || item == null ? "" : item.id() == null ? "All modules" : item.code() + " — " + item.name());
             }
         };
     }
@@ -2771,6 +3154,10 @@ public class UniFlowDesktopApp extends Application {
         modules.clear();
         selectedActivity = null;
         selectedGroupId = null;
+        selectedTask = null;
+        currentPage = null;
+        scheduleLoaded = false;
+        overdueBannerDismissed = false;
         groupRequestSeq.incrementAndGet();
         activityPage = 0;
         activityTotalPages = 0;
@@ -2802,6 +3189,7 @@ public class UniFlowDesktopApp extends Application {
         alert.setTitle("UniFlow");
         alert.setHeaderText(title);
         alert.setContentText(message);
+        alert.setGraphic(Ui.iconTile(Ui.Icon.CHECK_CIRCLE, "green"));
         alert.showAndWait();
     }
 
@@ -2839,6 +3227,858 @@ public class UniFlowDesktopApp extends Application {
 
     private String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private String stylesheet() {
+        return Objects.requireNonNull(getClass().getResource("/app.css")).toExternalForm();
+    }
+
+    /** Dialogs and alerts open in their own windows; give them the same stylesheet and font as the app. */
+    private void installDialogTheme() {
+        Window.getWindows().addListener((ListChangeListener<Window>) change -> {
+            while (change.next()) {
+                for (Window window : change.getAddedSubList()) {
+                    if (window == primaryStage || !(window instanceof Stage)) {
+                        continue;
+                    }
+                    themeScene(window.getScene());
+                    window.sceneProperty().addListener((observable, oldScene, newScene) -> themeScene(newScene));
+                }
+            }
+        });
+    }
+
+    private void themeScene(Scene scene) {
+        if (scene == null) {
+            return;
+        }
+        String css = stylesheet();
+        if (!scene.getStylesheets().contains(css)) {
+            scene.getStylesheets().add(css);
+        }
+        if (scene.getRoot() != null) {
+            scene.getRoot().setStyle("-fx-font-family: '" + fontFamily + "';");
+        }
+    }
+
+    private HBox heroFeature(String icon, String title, String text) {
+        StackPane tile = new StackPane(Ui.icon(icon, 18));
+        tile.getStyleClass().add("icon-tile");
+        tile.setMinSize(38, 38);
+        tile.setMaxSize(38, 38);
+        Label heading = Ui.label(title, "strong");
+        Label body = Ui.label(text, "hero-text");
+        body.setStyle("-fx-font-size: 12px;");
+        body.setWrapText(true);
+        HBox row = new HBox(12, tile, new VBox(2, heading, body));
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("hero-feature");
+        return row;
+    }
+
+    private void setStatus(Label label, String text, String state) {
+        label.setText(text);
+        label.getStyleClass().removeAll("ok", "error");
+        if (state != null) {
+            label.getStyleClass().add(state);
+        }
+    }
+
+    private void registerPage(String key, String title, String subtitle, Node content,
+                              Runnable onShow, Runnable refresh) {
+        pages.put(key, content);
+        pageInfo.put(key, new PageInfo(title, subtitle, onShow, refresh));
+    }
+
+    private String greeting() {
+        int hour = java.time.LocalTime.now().getHour();
+        if (hour < 12) {
+            return "Good morning";
+        }
+        return hour < 18 ? "Good afternoon" : "Good evening";
+    }
+
+    private VBox buildSidebar() {
+        StackPane brandTile = new StackPane(Ui.icon(Ui.Icon.CAP, 20));
+        brandTile.getStyleClass().add("brand-tile");
+        VBox brandText = new VBox(0, Ui.label("UniFlow", "brand-name"),
+                Ui.label("Academic command center", "brand-caption"));
+        HBox brand = new HBox(10, brandTile, brandText);
+        brand.setAlignment(Pos.CENTER_LEFT);
+        brand.getStyleClass().add("brand-row");
+
+        VBox nav = new VBox(2);
+        nav.getChildren().add(Ui.label("PLANNING", "section-label"));
+        nav.getChildren().addAll(
+                navItem("Dashboard", "Dashboard", Ui.Icon.HOME),
+                navItem("Activities", "Activities", Ui.Icon.TASKS),
+                navItem("Calendar", "Calendar", Ui.Icon.CALENDAR),
+                navItem("Scheduler", "Scheduler", Ui.Icon.CLOCK));
+        nav.getChildren().add(Ui.label("LEARNING", "section-label"));
+        nav.getChildren().addAll(
+                navItem("Groups", "Groups", Ui.Icon.USERS),
+                navItem("Exam Coach", "Exam Coach", Ui.Icon.CAP));
+        if (hasTeacherRole()) {
+            nav.getChildren().add(Ui.label("TEACHING", "section-label"));
+            nav.getChildren().addAll(
+                    navItem("Teacher", "Review desk", Ui.Icon.REVIEW),
+                    navItem("Intelligence", "Intelligence", Ui.Icon.PULSE));
+        }
+        nav.getChildren().add(Ui.label("GENERAL", "section-label"));
+
+        unreadBadge = Ui.label("0", "nav-badge");
+        unreadBadge.setVisible(false);
+        unreadBadge.setMouseTransparent(true);
+        StackPane notificationsItem = new StackPane(navItem("Notifications", "Notifications", Ui.Icon.BELL),
+                unreadBadge);
+        StackPane.setAlignment(unreadBadge, Pos.CENTER_RIGHT);
+        StackPane.setMargin(unreadBadge, new Insets(0, 10, 0, 0));
+        nav.getChildren().addAll(notificationsItem, navItem("Account", "Account", Ui.Icon.USER));
+
+        ScrollPane navScroll = new ScrollPane(nav);
+        navScroll.setFitToWidth(true);
+        navScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        navScroll.getStyleClass().add("scroll-pane");
+        VBox.setVgrow(navScroll, Priority.ALWAYS);
+
+        // "Today's focus" card, fed by the planner dashboard
+        focusValue = Ui.label("—", "focus-value");
+        focusText = Ui.label("Recommended study time today", "focus-text");
+        focusText.setWrapText(true);
+        Button openPlan = new Button("Open study plan");
+        openPlan.setOnAction(e -> navigate("Scheduler"));
+        VBox focusCard = new VBox(4, Ui.label("TODAY'S FOCUS", "focus-eyebrow"), focusValue, focusText,
+                new Region() {{ setMinHeight(6); }}, openPlan);
+        focusCard.getStyleClass().add("focus-card");
+
+        // User card
+        String fullName = currentUser.firstName() + " " + currentUser.lastName();
+        Label name = Ui.label(fullName, "user-name");
+        Label email = Ui.label(currentUser.email(), "user-email");
+        name.setMaxWidth(130);
+        email.setMaxWidth(130);
+        Button logout = Ui.iconButton(Ui.Icon.LOGOUT, "Log out");
+        logout.getStyleClass().add("flat");
+        logout.setOnAction(e -> logout());
+        HBox userCard = new HBox(10, Ui.avatar(fullName, 34), new VBox(1, name, email), Ui.spacer(), logout);
+        userCard.setAlignment(Pos.CENTER_LEFT);
+        userCard.getStyleClass().add("user-card");
+
+        setShown(focusCard, isStudent());
+        VBox sidebar = new VBox(10, brand, navScroll, focusCard, userCard);
+        sidebar.getStyleClass().add("sidebar");
+        return sidebar;
+    }
+
+    private ToggleButton navItem(String key, String text, String icon) {
+        ToggleButton button = new ToggleButton(text);
+        button.setGraphic(Ui.icon(icon, 18));
+        button.getStyleClass().add("nav-item");
+        button.setMaxWidth(Double.MAX_VALUE);
+        button.setToggleGroup(navGroup);
+        button.setOnAction(e -> navigate(key));
+        navButtons.put(key, button);
+        navOrder.add(key);
+        return button;
+    }
+
+    private HBox buildTopbar() {
+        pageTitle = Ui.label("", "page-title");
+        pageSubtitle = Ui.label("", "page-subtitle");
+        VBox titles = new VBox(2, pageTitle, pageSubtitle);
+
+        globalSearch = new TextField();
+        globalSearch.setPromptText("Search activities...");
+        HBox.setHgrow(globalSearch, Priority.ALWAYS);
+        globalSearch.setOnAction(e -> {
+            String query = globalSearch.getText().trim();
+            navigate("Activities");
+            searchField.setText(query);
+            loadActivities(0);
+        });
+        HBox searchBox = new HBox(4, Ui.icon(Ui.Icon.SEARCH, 16), globalSearch, Ui.label("Ctrl K", "kbd"));
+        searchBox.setAlignment(Pos.CENTER_LEFT);
+        searchBox.getStyleClass().add("search-box");
+
+        Button refresh = Ui.iconButton(Ui.Icon.REFRESH, "Refresh this page (F5)");
+        refresh.setOnAction(e -> refreshCurrentPage());
+
+        Button bell = Ui.iconButton(Ui.Icon.BELL, "Notifications");
+        bell.setOnAction(e -> navigate("Notifications"));
+        bellBadge = Ui.label("0", "bell-badge");
+        bellBadge.setVisible(false);
+        bellBadge.setMouseTransparent(true);
+        StackPane bellBox = new StackPane(bell, bellBadge);
+        StackPane.setAlignment(bellBadge, Pos.TOP_RIGHT);
+        StackPane.setMargin(bellBadge, new Insets(-5, -5, 0, 0));
+
+        StackPane avatar = Ui.avatar(currentUser.firstName() + " " + currentUser.lastName(), 36);
+        avatar.setCursor(javafx.scene.Cursor.HAND);
+        avatar.setOnMouseClicked(e -> navigate("Account"));
+        Tooltip.install(avatar, new Tooltip(currentUser.email()));
+
+        HBox topbar = new HBox(10, titles, Ui.spacer(), searchBox, refresh, bellBox, avatar);
+        topbar.setAlignment(Pos.CENTER_LEFT);
+        topbar.getStyleClass().add("topbar");
+        return topbar;
+    }
+
+    private void installShortcuts(Scene scene) {
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.K, KeyCombination.SHORTCUT_DOWN), () -> {
+            globalSearch.requestFocus();
+            globalSearch.selectAll();
+        });
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F5), this::refreshCurrentPage);
+        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.R, KeyCombination.SHORTCUT_DOWN),
+                this::refreshCurrentPage);
+        KeyCode[] digits = {KeyCode.DIGIT1, KeyCode.DIGIT2, KeyCode.DIGIT3, KeyCode.DIGIT4, KeyCode.DIGIT5,
+                KeyCode.DIGIT6, KeyCode.DIGIT7, KeyCode.DIGIT8, KeyCode.DIGIT9};
+        for (int i = 0; i < digits.length; i++) {
+            int index = i;
+            scene.getAccelerators().put(new KeyCodeCombination(digits[i], KeyCombination.SHORTCUT_DOWN), () -> {
+                if (index < navOrder.size()) {
+                    navigate(navOrder.get(index));
+                }
+            });
+        }
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ESCAPE && selectedActivity != null && "Activities".equals(currentPage)) {
+                activityTable.getSelectionModel().clearSelection();
+                event.consume();
+            }
+        });
+    }
+
+    private void navigate(String key) {
+        Node page = pages.get(key);
+        if (page == null) {
+            return;
+        }
+        boolean changed = !key.equals(currentPage);
+        currentPage = key;
+        PageInfo info = pageInfo.get(key);
+        pageTitle.setText(info.title());
+        pageSubtitle.setText(info.subtitle());
+        navButtons.forEach((name, button) -> button.setSelected(name.equals(key)));
+        if (changed) {
+            pageHost.getChildren().setAll(page);
+            FadeTransition fade = new FadeTransition(javafx.util.Duration.millis(160), page);
+            fade.setFromValue(0.35);
+            fade.setToValue(1);
+            fade.play();
+        }
+        if (info.onShow() != null) {
+            info.onShow().run();
+        }
+    }
+
+    private void refreshCurrentPage() {
+        PageInfo info = currentPage == null ? null : pageInfo.get(currentPage);
+        if (info != null && info.refresh() != null) {
+            info.refresh().run();
+            toast("Page refreshed", false);
+        }
+    }
+
+    /** Short, non-blocking confirmation in the bottom-right corner. */
+    private void toast(String message, boolean error) {
+        if (toastHost == null) {
+            return;
+        }
+        HBox toast = new HBox(10, Ui.icon(error ? Ui.Icon.ALERT : Ui.Icon.CHECK_CIRCLE, 18), Ui.label(message));
+        toast.setAlignment(Pos.CENTER_LEFT);
+        toast.getStyleClass().add("toast");
+        if (error) {
+            toast.getStyleClass().add("error");
+        }
+        toast.setMaxWidth(Region.USE_PREF_SIZE);
+        toast.setOpacity(0);
+        toastHost.getChildren().add(toast);
+        if (toastHost.getChildren().size() > 3) {
+            toastHost.getChildren().remove(0);
+        }
+        FadeTransition in = new FadeTransition(javafx.util.Duration.millis(180), toast);
+        in.setToValue(1);
+        FadeTransition out = new FadeTransition(javafx.util.Duration.millis(400), toast);
+        out.setToValue(0);
+        out.setDelay(javafx.util.Duration.seconds(2.6));
+        out.setOnFinished(e -> toastHost.getChildren().remove(toast));
+        new SequentialTransition(in, out).play();
+    }
+
+    private ScrollPane scrollPage(Node content) {
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("scroll-pane");
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        return scroll;
+    }
+
+    private VBox statCard(String caption, Label value, Label hint, String icon, String tone) {
+        VBox text = new VBox(4, Ui.label(caption, "stat-label"), value, hint);
+        HBox row = new HBox(10, text, Ui.spacer(), Ui.iconTile(icon, tone));
+        row.setAlignment(Pos.TOP_LEFT);
+        VBox card = new VBox(row);
+        card.getStyleClass().addAll("stat-card", "tone-" + tone);
+        card.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(card, Priority.ALWAYS);
+        return card;
+    }
+
+    private static void setShown(Node node, boolean shown) {
+        node.setVisible(shown);
+        node.setManaged(shown);
+    }
+
+    private String typeIcon(String type) {
+        if (type == null) {
+            return Ui.Icon.TASKS;
+        }
+        return switch (type) {
+            case "COURSE" -> Ui.Icon.BOOK;
+            case "TD" -> Ui.Icon.TASKS;
+            case "TP" -> Ui.Icon.LAYERS;
+            case "PROJECT" -> Ui.Icon.USERS;
+            case "EXAM" -> Ui.Icon.CAP;
+            default -> Ui.Icon.FILE;
+        };
+    }
+
+    /** Planner row: type tile, title, module + due date, remaining progress, suggested hours today. */
+    private HBox workloadRow(WorkloadItem item, boolean showToday) {
+        Label title = Ui.label(item.title(), "row-title");
+        String module = item.moduleCode() == null ? "No module" : item.moduleCode();
+        Label meta = Ui.label(module + "  ·  due " + Ui.relative(item.dueAt())
+                + "  ·  " + formatHours(item.remainingHours()) + " left", "row-meta");
+        VBox text = new VBox(3, title, meta);
+        HBox.setHgrow(text, Priority.ALWAYS);
+
+        ProgressBar bar = new ProgressBar(Ui.completion(item.estimatedHours(), item.remainingHours()));
+        bar.getStyleClass().add("slim-progress");
+        bar.setPrefWidth(90);
+
+        HBox row = new HBox(12, Ui.iconTile(typeIcon(item.type()), Ui.toneFor(item.type())), text);
+        if (showToday && item.suggestedHoursToday() != null && item.suggestedHoursToday().signum() > 0) {
+            Label today = Ui.pill(formatHours(item.suggestedHoursToday()) + " today", "violet");
+            row.getChildren().add(today);
+        } else {
+            row.getChildren().add(Ui.pill(item.type()));
+        }
+        row.getChildren().add(bar);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("row");
+        row.setOnMouseClicked(e -> openActivity(item.activityId(), item.title()));
+        Tooltip.install(row, new Tooltip("Open " + item.title()));
+        return row;
+    }
+
+    private void fillWorkloadList(VBox list, List<WorkloadItem> items, boolean showToday,
+                                  String emptyIcon, String emptyTitle, String emptyHint) {
+        list.getChildren().clear();
+        if (items.isEmpty()) {
+            list.getChildren().add(Ui.emptyState(emptyIcon, emptyTitle, emptyHint));
+            return;
+        }
+        items.forEach(item -> list.getChildren().add(workloadRow(item, showToday)));
+    }
+
+    private void renderWorkloadChart(PlannerDashboardResponse dashboard) {
+        Map<String, Double> byModule = new java.util.LinkedHashMap<>();
+        List<WorkloadItem> all = new ArrayList<>(dashboard.upcoming());
+        all.addAll(dashboard.overdue());
+        java.util.Set<UUID> seen = new java.util.HashSet<>();
+        for (WorkloadItem item : all) {
+            if (item.activityId() != null && !seen.add(item.activityId())) {
+                continue;
+            }
+            String key = item.moduleCode() == null ? "Other" : item.moduleCode();
+            double hours = item.remainingHours() == null ? 0 : item.remainingHours().doubleValue();
+            byModule.merge(key, hours, Double::sum);
+        }
+        String[] colors = {"#7c3aed", "#3b82f6", "#14b8a6", "#f59e0b", "#f43f5e", "#22c55e", "#64748b"};
+        workloadChart.getData().clear();
+        workloadLegend.getChildren().clear();
+        double total = byModule.values().stream().mapToDouble(Double::doubleValue).sum();
+        donutTotal.setText(total == 0 ? "0 h" : formatNumber(BigDecimal.valueOf(Math.round(total * 10) / 10.0)) + " h");
+        if (total == 0) {
+            workloadChart.getData().add(new PieChart.Data("None", 1));
+            workloadChart.getData().get(0).getNode().setStyle("-fx-pie-color: #eef0f4;");
+            workloadLegend.getChildren().add(Ui.label("No remaining workload", "muted"));
+            return;
+        }
+        int index = 0;
+        for (Map.Entry<String, Double> entry : byModule.entrySet()) {
+            if (entry.getValue() <= 0) {
+                continue;
+            }
+            String color = colors[index % colors.length];
+            PieChart.Data slice = new PieChart.Data(entry.getKey(), entry.getValue());
+            workloadChart.getData().add(slice);
+            slice.getNode().setStyle("-fx-pie-color: " + color + "; -fx-border-color: white; -fx-border-width: 2;");
+            Tooltip.install(slice.getNode(), new Tooltip(entry.getKey() + " · "
+                    + Math.round(entry.getValue() * 10) / 10.0 + " h"));
+            Region dot = new Region();
+            dot.getStyleClass().add("dot");
+            dot.setStyle("-fx-background-color: " + color + ";");
+            HBox legend = new HBox(6, dot, Ui.label(entry.getKey(), "muted"));
+            legend.setAlignment(Pos.CENTER_LEFT);
+            workloadLegend.getChildren().add(legend);
+            index++;
+        }
+    }
+
+    /** Jump to an activity from anywhere (dashboard rows, calendar chips). */
+    private void openActivity(UUID activityId, String title) {
+        navigate("Activities");
+        if (activityId != null) {
+            for (ActivityResponse activity : activityTable.getItems()) {
+                if (activityId.equals(activity.id())) {
+                    activityTable.getSelectionModel().select(activity);
+                    return;
+                }
+            }
+        }
+        pendingActivityId = activityId;
+        searchField.setText(title == null ? "" : title);
+        loadActivities(0);
+    }
+
+    private ToggleButton segment(String text, String icon, ToggleGroup group) {
+        ToggleButton button = new ToggleButton(text);
+        if (icon != null) {
+            button.setGraphic(Ui.icon(icon, 15));
+        }
+        button.getStyleClass().add("segment");
+        button.setToggleGroup(group);
+        return button;
+    }
+
+    private VBox buildActivityDrawer() {
+        Button close = Ui.iconButton(Ui.Icon.CLOSE, "Close (Esc)");
+        close.getStyleClass().add("flat");
+        close.setOnAction(e -> activityTable.getSelectionModel().clearSelection());
+        drawerCreated = Ui.label("", "muted");
+        HBox header = new HBox(10, close, drawerCreated, Ui.spacer());
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("drawer-header");
+
+        detailTitle = Ui.label("", "drawer-title");
+        detailTitle.setWrapText(true);
+        drawerProps = new GridPane();
+        drawerProps.setHgap(18);
+        drawerProps.setVgap(12);
+        ColumnConstraints keyColumn = new ColumnConstraints(130);
+        ColumnConstraints valueColumn = new ColumnConstraints();
+        valueColumn.setHgrow(Priority.ALWAYS);
+        drawerProps.getColumnConstraints().addAll(keyColumn, valueColumn);
+
+        drawerProgress = new VBox();
+        detailDescription = Ui.label("", "text-2");
+        detailDescription.setWrapText(true);
+        VBox description = new VBox(8, Ui.label("Description", "strong"), detailDescription);
+        description.getStyleClass().add("description-box");
+
+        drawerAttachments = new VBox(8);
+
+        startButton = Ui.button("Update progress", Ui.Icon.TIMER, "primary");
+        startButton.setOnAction(e -> updateCompletion("IN_PROGRESS"));
+        completeButton = Ui.button("Mark completed", Ui.Icon.CHECK, "secondary");
+        completeButton.setOnAction(e -> updateCompletion("COMPLETED"));
+        publishButton = Ui.button("Publish", Ui.Icon.UPLOAD, "primary");
+        publishButton.setOnAction(e -> teacherAction("publish"));
+        closeButton = Ui.button("Close", Ui.Icon.FLAG, "secondary");
+        closeButton.setOnAction(e -> teacherAction("close"));
+        archiveButton = Ui.button("Archive", Ui.Icon.LAYERS, "danger");
+        archiveButton.setOnAction(e -> teacherAction("archive"));
+        FlowPane actions = new FlowPane(8, 8, startButton, completeButton, publishButton, closeButton, archiveButton);
+
+        VBox body = new VBox(18, detailTitle, drawerProps, drawerProgress, description, drawerAttachments, actions);
+        body.getStyleClass().add("drawer-body");
+        ScrollPane scroll = scrollPage(body);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+
+        VBox drawer = new VBox(header, scroll);
+        drawer.getStyleClass().add("drawer");
+        return drawer;
+    }
+
+    private void addProp(int row, String icon, String key, Node value) {
+        HBox keyBox = new HBox(8, Ui.icon(icon, 15), Ui.label(key, "prop-key"));
+        keyBox.setAlignment(Pos.CENTER_LEFT);
+        keyBox.getStyleClass().add("prop-key");
+        drawerProps.add(keyBox, 0, row);
+        drawerProps.add(value, 1, row);
+    }
+
+    private void highlightActivityCard(ActivityResponse activity) {
+        activityCards.forEach((id, card) -> card.getStyleClass().remove("selected"));
+        if (activity != null) {
+            Node card = activityCards.get(activity.id());
+            if (card != null) {
+                card.getStyleClass().add("selected");
+            }
+        }
+    }
+
+    /** Kanban view of the current page: by completion for students, by lifecycle status for teachers. */
+    private void renderActivityBoard(List<ActivityResponse> activities) {
+        activityBoard.getChildren().clear();
+        activityCards.clear();
+        record Lane(String key, String title, String tone) {
+        }
+        List<Lane> lanes = isStudent()
+                ? List.of(new Lane("NOT_STARTED", "Not started", "slate"),
+                new Lane("IN_PROGRESS", "In progress", "amber"),
+                new Lane("COMPLETED", "Completed", "green"))
+                : List.of(new Lane("DRAFT", "Draft", "amber"),
+                new Lane("PUBLISHED", "Published", "blue"),
+                new Lane("CLOSED", "Closed", "slate"),
+                new Lane("ARCHIVED", "Archived", "violet"));
+        for (Lane lane : lanes) {
+            List<ActivityResponse> items = activities.stream()
+                    .filter(activity -> lane.key().equals(isStudent()
+                            ? (activity.completionStatus() == null ? "NOT_STARTED" : activity.completionStatus())
+                            : activity.status()))
+                    .toList();
+            VBox cards = new VBox(10);
+            items.forEach(activity -> cards.getChildren().add(activityCard(activity)));
+            if (items.isEmpty()) {
+                Label empty = Ui.label("Nothing here", "muted");
+                empty.setPadding(new Insets(18, 0, 18, 0));
+                empty.setMaxWidth(Double.MAX_VALUE);
+                empty.setAlignment(Pos.CENTER);
+                cards.getChildren().add(empty);
+            }
+            activityBoard.getChildren().add(boardColumn(lane.title(), lane.tone(), items.size(), null, cards));
+        }
+        highlightActivityCard(selectedActivity);
+    }
+
+    private VBox boardColumn(String title, String tone, int count, Button addButton, VBox cards) {
+        Region dot = new Region();
+        dot.getStyleClass().addAll("dot", "tone-" + tone);
+        HBox header = new HBox(8, dot, Ui.label(title, "board-column-title"), Ui.spacer(),
+                Ui.label(String.valueOf(count), "count-badge"));
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setPadding(new Insets(2, 4, 2, 4));
+        ScrollPane scroll = scrollPage(cards);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        VBox column = new VBox(10, header);
+        if (addButton != null) {
+            column.getChildren().add(addButton);
+        }
+        column.getChildren().add(scroll);
+        column.getStyleClass().add("board-column");
+        return column;
+    }
+
+    private VBox activityCard(ActivityResponse activity) {
+        Label module = Ui.label(activity.moduleCode() == null ? "" : activity.moduleCode(), "muted");
+        HBox top = new HBox(8, Ui.pill(activity.type()), Ui.spacer(), module);
+        top.setAlignment(Pos.CENTER_LEFT);
+
+        Label title = Ui.label(activity.title(), "task-title");
+        title.setWrapText(true);
+        VBox card = new VBox(9, top, title);
+
+        if (activity.description() != null && !activity.description().isBlank()) {
+            String text = activity.description().strip();
+            Label description = Ui.label(text.length() > 110 ? text.substring(0, 107) + "..." : text, "task-desc");
+            description.setWrapText(true);
+            card.getChildren().add(description);
+        }
+        double fraction = "COMPLETED".equals(activity.completionStatus()) ? 1
+                : Ui.completion(activity.estimatedHours(), activity.remainingHours());
+        card.getChildren().add(Ui.progress(fraction, "Progress"));
+
+        HBox due = new HBox(6, Ui.icon(Ui.Icon.CALENDAR, 14),
+                Ui.label(activity.dueAt() == null ? "No due date" : SHORT_DATE.format(activity.dueAt()), "muted"));
+        due.setAlignment(Pos.CENTER_LEFT);
+        boolean late = activity.dueAt() != null && activity.dueAt().isBefore(Instant.now())
+                && !"COMPLETED".equals(activity.completionStatus());
+        HBox footer = new HBox(8, due, Ui.spacer(), late ? Ui.pill("Overdue", "rose")
+                : Ui.label(formatHours(activity.remainingHours() == null
+                ? activity.estimatedHours() : activity.remainingHours()) + " left", "muted"));
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("task-footer");
+        card.getChildren().add(footer);
+
+        card.getStyleClass().add("task-card");
+        card.setOnMouseClicked(e -> activityTable.getSelectionModel().select(activity));
+        activityCards.put(activity.id(), card);
+        return card;
+    }
+
+    private <T> TableColumn<T, String> pillColumn(String name, java.util.function.Function<T, String> value) {
+        TableColumn<T, String> column = column(name, value);
+        column.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(null);
+                setGraphic(empty || item == null ? null : Ui.pill(item));
+            }
+        });
+        return column;
+    }
+
+    private <T> TableColumn<T, Double> progressColumn(String name, java.util.function.Function<T, Double> value) {
+        TableColumn<T, Double> column = new TableColumn<>(name);
+        column.setCellValueFactory(data -> new javafx.beans.property.ReadOnlyObjectWrapper<>(
+                value.apply(data.getValue())));
+        column.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(Double item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(null);
+                if (empty || item == null) {
+                    setGraphic(null);
+                    return;
+                }
+                ProgressBar bar = new ProgressBar(item);
+                bar.getStyleClass().add("slim-progress");
+                if (item >= 1) {
+                    bar.getStyleClass().add("complete");
+                }
+                bar.setPrefWidth(70);
+                bar.setMinWidth(40);
+                Label percent = Ui.label(Math.round(item * 100) + "%", "progress-value");
+                percent.setMinWidth(Region.USE_PREF_SIZE);
+                HBox box = new HBox(8, bar, percent);
+                box.setAlignment(Pos.CENTER_LEFT);
+                setGraphic(box);
+            }
+        });
+        return column;
+    }
+
+    private void renderTaskBoard(List<TaskResponse> tasks) {
+        taskBoard.getChildren().clear();
+        taskCards.clear();
+        if (selectedTask != null && tasks.stream().noneMatch(task -> task.id().equals(selectedTask.id()))) {
+            selectedTask = null;
+        }
+        String[][] lanes = {
+                {"PENDING", "Pending", "slate"},
+                {"IN_PROGRESS", "In progress", "amber"},
+                {"COMPLETED", "Completed", "blue"},
+                {"SUBMITTED", "Submitted", "violet"},
+                {"APPROVED", "Approved", "green"}};
+        for (String[] lane : lanes) {
+            List<TaskResponse> items = tasks.stream().filter(task -> lane[0].equals(task.status())).toList();
+            VBox cards = new VBox(10);
+            items.forEach(task -> cards.getChildren().add(taskCard(task)));
+            Button add = null;
+            if ("PENDING".equals(lane[0])) {
+                add = Ui.button("Add new task", Ui.Icon.PLUS, "add-card");
+                add.setMaxWidth(Double.MAX_VALUE);
+                add.setOnAction(e -> addTask());
+            }
+            if (items.isEmpty()) {
+                Label empty = Ui.label("No tasks", "muted");
+                empty.setMaxWidth(Double.MAX_VALUE);
+                empty.setAlignment(Pos.CENTER);
+                empty.setPadding(new Insets(14, 0, 14, 0));
+                cards.getChildren().add(empty);
+            }
+            VBox column = boardColumn(lane[1], lane[2], items.size(), add, cards);
+            column.setPrefWidth(240);
+            column.setMinWidth(230);
+            taskBoard.getChildren().add(column);
+        }
+    }
+
+    private VBox taskCard(TaskResponse task) {
+        Label title = Ui.label(task.title(), "task-title");
+        title.setWrapText(true);
+        VBox card = new VBox(8);
+        HBox tags = new HBox(6, Ui.pill("Weight " + formatNumber(task.weight()), "slate"));
+        if (task.milestone()) {
+            tags.getChildren().add(Ui.pill("Milestone", "violet"));
+        }
+        if (task.blockedByTaskId() != null) {
+            tags.getChildren().add(Ui.pill("Blocked", "rose"));
+        }
+        card.getChildren().addAll(tags, title);
+        if (task.description() != null && !task.description().isBlank()) {
+            Label description = Ui.label(task.description(), "task-desc");
+            description.setWrapText(true);
+            card.getChildren().add(description);
+        }
+        card.getChildren().add(Ui.progress(task.progressPercent() / 100.0, "Progress"));
+        HBox due = new HBox(6, Ui.icon(Ui.Icon.CALENDAR, 14),
+                Ui.label(task.dueAt() == null ? "No due date" : SHORT_DATE.format(task.dueAt()), "muted"));
+        due.setAlignment(Pos.CENTER_LEFT);
+        HBox footer = new HBox(8, due, Ui.spacer(), Ui.label(formatHours(task.estimatedHours()), "muted"));
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getStyleClass().add("task-footer");
+        card.getChildren().add(footer);
+        card.getStyleClass().add("task-card");
+        if (selectedTask != null && selectedTask.id().equals(task.id())) {
+            card.getStyleClass().add("selected");
+            selectedTask = task;
+        }
+        card.setOnMouseClicked(e -> {
+            selectedTask = task;
+            taskCards.forEach((id, node) -> node.getStyleClass().remove("selected"));
+            card.getStyleClass().add("selected");
+            if (e.getClickCount() == 2) {
+                updateSelectedTask();
+            }
+        });
+        taskCards.put(task.id(), card);
+        return card;
+    }
+
+    /** Accepts either a 0..1 ratio or a 0..100 percentage. */
+    private static double fraction(BigDecimal value) {
+        if (value == null) {
+            return 0;
+        }
+        double raw = value.doubleValue();
+        double ratio = raw > 1 ? raw / 100.0 : raw;
+        return Math.max(0, Math.min(1, ratio));
+    }
+
+    private ComboBox<ActivityResponse> projectCombo() {
+        ComboBox<ActivityResponse> combo = new ComboBox<>();
+        combo.setPromptText("Select a project");
+        combo.setPrefWidth(280);
+        combo.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.title());
+            }
+        });
+        combo.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(ActivityResponse item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "Select a project" : item.title());
+            }
+        });
+        return combo;
+    }
+
+    private static String humanSize(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+        if (bytes < 1024 * 1024) {
+            return Math.round(bytes / 102.4) / 10.0 + " KB";
+        }
+        return Math.round(bytes / (1024 * 102.4)) / 10.0 + " MB";
+    }
+
+    private String notificationIcon(String type) {
+        String value = type == null ? "" : type.toUpperCase(Locale.ROOT);
+        if (value.contains("DEADLINE") || value.contains("DUE")) {
+            return Ui.Icon.CLOCK;
+        }
+        if (value.contains("SUBMISSION") || value.contains("REVIEW")) {
+            return Ui.Icon.REVIEW;
+        }
+        if (value.contains("GROUP") || value.contains("TASK")) {
+            return Ui.Icon.USERS;
+        }
+        if (value.contains("QUIZ") || value.contains("EXAM")) {
+            return Ui.Icon.CAP;
+        }
+        if (value.contains("ACTIVITY")) {
+            return Ui.Icon.TASKS;
+        }
+        return Ui.Icon.BELL;
+    }
+
+    private String notificationTone(String type) {
+        String value = type == null ? "" : type.toUpperCase(Locale.ROOT);
+        if (value.contains("DEADLINE") || value.contains("DUE") || value.contains("RISK")) {
+            return "rose";
+        }
+        if (value.contains("SUBMISSION") || value.contains("REVIEW")) {
+            return "blue";
+        }
+        if (value.contains("GROUP") || value.contains("TASK")) {
+            return "teal";
+        }
+        if (value.contains("QUIZ") || value.contains("EXAM")) {
+            return "amber";
+        }
+        return "violet";
+    }
+
+    private ListCell<Integer> daysCell() {
+        return new ListCell<>() {
+            @Override
+            protected void updateItem(Integer item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : item + " days");
+            }
+        };
+    }
+
+    private void renderSchedule(StudyPlanResponse plan) {
+        scheduleSummary.setText(formatHours(plan.totalPlannedHours()) + " of " + formatHours(plan.totalRequiredHours()));
+        double required = plan.totalRequiredHours() == null ? 0 : plan.totalRequiredHours().doubleValue();
+        double planned = plan.totalPlannedHours() == null ? 0 : plan.totalPlannedHours().doubleValue();
+        scheduleCoverage.setProgress(required <= 0 ? 1 : Math.min(1, planned / required));
+        scheduleStatus.setText("Starting " + plan.startDate() + " · " + plan.daysRequested() + " days"
+                + (moduleFilter != null && moduleFilter.getValue() != null && moduleFilter.getValue().id() != null
+                ? " · module " + moduleFilter.getValue().code() : ""));
+
+        scheduleCollisions.getChildren().clear();
+        if (!plan.collisions().isEmpty()) {
+            String collisions = plan.collisions().stream().map(this::describeCollision)
+                    .collect(Collectors.joining(" · "));
+            Label text = Ui.label(collisions);
+            text.setWrapText(true);
+            HBox.setHgrow(text, Priority.ALWAYS);
+            HBox banner = new HBox(10, Ui.icon(Ui.Icon.ALERT, 18),
+                    Ui.label(plan.collisions().size() + (plan.collisions().size() == 1 ? " item doesn't fit:" : " items don't fit:"), "banner-strong"), text);
+            ((Label) banner.getChildren().get(1)).setMinWidth(Region.USE_PREF_SIZE);
+            banner.setAlignment(Pos.CENTER_LEFT);
+            banner.getStyleClass().addAll("banner", "warn");
+            scheduleCollisions.getChildren().add(banner);
+        }
+
+        scheduleDays.getChildren().clear();
+        if (plan.days().isEmpty()) {
+            scheduleDays.getChildren().add(Ui.emptyState(Ui.Icon.CLOCK, "No study plan available",
+                    "There is no remaining workload in this horizon."));
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        for (StudyDay day : plan.days()) {
+            Label dayName = Ui.label(day.date().getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+                    .toUpperCase(Locale.ROOT) + (day.date().equals(today) ? " · TODAY" : ""), "day-name");
+            Label dayNumber = Ui.label(day.date().getDayOfMonth() + " "
+                    + day.date().getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH), "day-number");
+            double capacity = day.capacityHours() == null ? 0 : day.capacityHours().doubleValue();
+            double used = day.plannedHours() == null ? 0 : day.plannedHours().doubleValue();
+            VBox load = Ui.progress(capacity <= 0 ? 0 : used / capacity,
+                    formatHours(day.plannedHours()) + " / " + formatHours(day.capacityHours()));
+            VBox items = new VBox(6);
+            if (day.items().isEmpty()) {
+                items.getChildren().add(Ui.label("Free day", "muted"));
+            }
+            for (StudyPlanItem item : day.items()) {
+                Label title = Ui.label(item.title(), "strong");
+                title.setWrapText(true);
+                VBox chip = new VBox(2, title, Ui.label((item.moduleCode() == null ? "" : item.moduleCode() + " · ")
+                        + formatHours(item.hours()), "muted"));
+                chip.getStyleClass().add("chip");
+                chip.setCursor(javafx.scene.Cursor.HAND);
+                chip.setOnMouseClicked(e -> openActivity(item.activityId(), item.title()));
+                items.getChildren().add(chip);
+            }
+            VBox card = new VBox(10, new VBox(2, dayName, dayNumber), load, items);
+            card.getStyleClass().add("day-card");
+            if (day.date().equals(today)) {
+                card.setStyle("-fx-border-color: -uf-accent;");
+            }
+            scheduleDays.getChildren().add(card);
+        }
     }
 
     public static void main(String[] args) {
